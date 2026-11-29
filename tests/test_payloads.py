@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from xss_hunter.classify import InjectionPoint
 from xss_hunter.payloads import (
     NONCE_SLOT,

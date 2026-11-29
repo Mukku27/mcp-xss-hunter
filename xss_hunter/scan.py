@@ -326,7 +326,7 @@ def scan(
         observed: list[tuple[PayloadAttempt, Verification, str]] = []
         browser_failure = None
 
-        for point, attempt in supported:
+        for _point, attempt in supported:
             if run.expired():
                 return _blocked(
                     run,

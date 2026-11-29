@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from urllib.parse import quote
 
-from xss_hunter.logging_jsonl import JsonlLogger
 from xss_hunter.evidence import load_evidence
+from xss_hunter.logging_jsonl import JsonlLogger
 from xss_hunter.scan import scan
 from xss_hunter.scope import Scope
 

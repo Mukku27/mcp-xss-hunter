@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from xss_hunter.logging_jsonl import JsonlLogger
 from xss_hunter.scan import scan
 from xss_hunter.scope import Scope
@@ -80,10 +78,10 @@ def test_a_lookalike_page_that_only_escapes_reflects_but_never_confirms(lab, tmp
 
 def test_the_storefront_does_not_link_the_fixture_routes():
     """The canonical routes stay live but are linked from nowhere."""
+    import threading
     from urllib.request import urlopen
 
     from labapp.app import make_server
-    import threading
 
     server = make_server(0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
