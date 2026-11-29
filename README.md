@@ -36,6 +36,13 @@ An MCP server with three tools over stdio:
 - `get_evidence(finding_id)` — return the stored bundle for a confirmed finding.
 - `list_scope()` — return the hosts this server may test.
 
+The same allowlist is also the `xss-hunter://scope` resource. A confirmed finding can be read
+as `xss-hunter://findings/{finding_id}` without inlining screenshots. The `review_parameter`
+prompt tells an agent to check scope first and to treat only `confirmed` entries as findings.
+`scan_xss` is annotated as not read-only and not open-world. `list_scope` and `get_evidence`
+are read-only and idempotent. None of the tools are marked destructive: the payload catalogue
+opens a local dialog, it does not modify the target application.
+
 The server is not a crawler, a dashboard, or a fuzzing platform. Scope is one URL and one parameter.
 The output is three separate arrays so an agent can tell a finding from a held attempt from a blocked
 stage without guessing.

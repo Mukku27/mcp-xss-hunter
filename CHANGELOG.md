@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- MCP resources for the allowlist and a confirmed finding, a `review_parameter` prompt, and
+  tool annotations (read-only, idempotent, not open-world, not destructive).
 - GitHub Actions runs Ruff and the test suite on Python 3.12 with Chromium.
 - Package metadata: classifiers, keywords, and project URLs.
 
