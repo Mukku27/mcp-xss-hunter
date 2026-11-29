@@ -62,6 +62,30 @@ class ProbeOutcome:
         return bool(self.occurrences)
 
 
+def without_parameter(url: str, parameter: str) -> str:
+    """Drop one query parameter. Used so a POST test does not also send it in the URL."""
+    parsed = urlsplit(url)
+    pairs = [
+        (key, old_value)
+        for key, old_value in parse_qsl(parsed.query, keep_blank_values=True)
+        if key != parameter
+    ]
+    query = urlencode(pairs, doseq=True)
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path or "/", query, parsed.fragment))
+
+
+def form_body(parameter: str, value: str) -> str:
+    """One application/x-www-form-urlencoded field."""
+    return urlencode([(parameter, value)])
+
+
+def request_location(url: str, parameter: str, value: str, method: str) -> str:
+    """URL about to be requested. The value is placed in the query only for GET."""
+    if method == "POST":
+        return without_parameter(url, parameter)
+    return with_parameter(url, parameter, value)
+
+
 def with_parameter(url: str, parameter: str, value: str) -> str:
     """Replace (or add) one query parameter, keeping the other parameters."""
     parsed = urlsplit(url)
@@ -80,25 +104,42 @@ def with_parameter(url: str, parameter: str, value: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path or "/", query, parsed.fragment))
 
 
-def _get_once(url: str, timeout: float) -> httpx.Response:
+def _request_once(url: str, timeout: float, *, method: str, body: str | None) -> httpx.Response:
     # A new client per hop: no cookie jar carries across hosts or hops, and no
     # auth profile exists to leak.
-    with httpx.Client(
-        follow_redirects=False,
-        timeout=timeout,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-        },
-    ) as client:
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+    }
+    with httpx.Client(follow_redirects=False, timeout=timeout, headers=headers) as client:
+        if method == "POST":
+            return client.post(
+                url,
+                content=(body or "").encode("utf-8"),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
         return client.get(url)
 
 
-def probe(url: str, parameter: str, marker: str, run: RunContext) -> ProbeOutcome:
+def probe(
+    url: str,
+    parameter: str,
+    marker: str,
+    run: RunContext,
+    *,
+    method: str = "GET",
+) -> ProbeOutcome:
     """Send the marker once and locate every occurrence in the response body."""
     # The parameter is set here, not by the caller, so every scan sends a
     # unique marker in the requested parameter and never sprays other inputs.
-    current = with_parameter(url, parameter, marker)
+    if method == "POST":
+        current = without_parameter(url, parameter)
+        active_method = "POST"
+        active_body: str | None = form_body(parameter, marker)
+    else:
+        current = with_parameter(url, parameter, marker)
+        active_method = "GET"
+        active_body = None
     redirects: list[RedirectHop] = []
 
     for hop in range(MAX_REDIRECTS + 1):
@@ -136,7 +177,9 @@ def probe(url: str, parameter: str, marker: str, run: RunContext) -> ProbeOutcom
 
         timeout = min(TIMEOUT_SECONDS, remaining)
         try:
-            response = _get_once(current, timeout)
+            response = _request_once(
+                current, timeout, method=active_method, body=active_body
+            )
         except httpx.TimeoutException:
             return ProbeOutcome(
                 url=current,
@@ -185,7 +228,15 @@ def probe(url: str, parameter: str, marker: str, run: RunContext) -> ProbeOutcom
                     ),
                 )
             next_url = urljoin(current, location)
-            redirects.append(RedirectHop(from_url=current, to_url=next_url, status=response.status_code))
+            redirects.append(
+                RedirectHop(from_url=current, to_url=next_url, status=response.status_code)
+            )
+            # 307 and 308 keep the method and body. Every other redirect becomes
+            # GET with no body, which is what browsers do, and what keeps a POST
+            # marker from leaking onto a different URL as a query string.
+            if response.status_code not in (307, 308):
+                active_method = "GET"
+                active_body = None
             current = next_url
             continue
 

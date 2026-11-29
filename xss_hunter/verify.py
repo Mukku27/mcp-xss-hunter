@@ -13,6 +13,7 @@ reflection in the page source is not a signal.
 
 from __future__ import annotations
 
+import html
 from dataclasses import dataclass, field
 
 from playwright.sync_api import (
@@ -25,7 +26,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
-from .probe import with_parameter
+from .probe import request_location
 from .runctx import BUDGET_NEEDS, RunContext
 
 NAVIGATION_TIMEOUT_MS = 10_000
@@ -139,6 +140,18 @@ _ANNOTATE = """
 """
 
 
+def _post_harness(action: str, parameter: str, value: str) -> str:
+    """A local page that submits one field. The payload is escaped here so it
+    cannot execute until the allowlisted target reflects it."""
+    return (
+        "<!doctype html><html><body>"
+        f'<form id="xsh" method="POST" action="{html.escape(action, quote=True)}">'
+        f'<input type="hidden" name="{html.escape(parameter, quote=True)}" '
+        f'value="{html.escape(value, quote=True)}">'
+        "</form></body></html>"
+    )
+
+
 def _truncate(text: str, limit: int = MAX_SIGNAL_TEXT) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "\u2026"
 
@@ -220,12 +233,18 @@ class BrowserSession:
         return self.failure is None and self.browser is not None
 
     def baseline(
-        self, url: str, parameter: str, value: str, nonces: set[str]
+        self,
+        url: str,
+        parameter: str,
+        value: str,
+        nonces: set[str],
+        *,
+        method: str = "GET",
     ) -> Verification:
         """Load the page with a benign value and prove no nonce signal occurs."""
         if not self.ok or self.context is None:
             return Verification(failure=self.failure, browser=self.version)
-        target = with_parameter(url, parameter, value)
+        target = request_location(url, parameter, value, method)
         decision = self.run.check(target, "S3")
         if decision.refused:
             return Verification(
@@ -246,6 +265,9 @@ class BrowserSession:
             requires_interaction=False,
             activate_nonce=None,
             phase="baseline",
+            method=method,
+            parameter=parameter,
+            value=value,
         )
 
     def attempt(
@@ -255,11 +277,13 @@ class BrowserSession:
         payload: str,
         nonce: str,
         requires_interaction: bool,
+        *,
+        method: str = "GET",
     ) -> Verification:
         """Load the payload URL once and look for one nonce-bearing signal."""
         if not self.ok or self.context is None:
             return Verification(failure=self.failure, browser=self.version)
-        target = with_parameter(url, parameter, payload)
+        target = request_location(url, parameter, payload, method)
         decision = self.run.check(target, "S3")
         if decision.refused:
             return Verification(
@@ -281,6 +305,9 @@ class BrowserSession:
             requires_interaction=requires_interaction,
             activate_nonce=nonce,
             phase="first load",
+            method=method,
+            parameter=parameter,
+            value=payload,
         )
 
     def replay(
@@ -290,11 +317,13 @@ class BrowserSession:
         payload: str,
         nonce: str,
         requires_interaction: bool,
+        *,
+        method: str = "GET",
     ) -> Verification:
         """Repeat the payload in a brand-new context with no shared state."""
         if not self.ok or self.browser is None:
             return Verification(failure=self.failure, browser=self.version)
-        target = with_parameter(url, parameter, payload)
+        target = request_location(url, parameter, payload, method)
         decision = self.run.check(target, "S3")
         if decision.refused:
             return Verification(
@@ -331,6 +360,9 @@ class BrowserSession:
                 requires_interaction=requires_interaction,
                 activate_nonce=nonce,
                 phase="fresh-context replay",
+                method=method,
+                parameter=parameter,
+                value=payload,
             )
         finally:
             try:
@@ -371,6 +403,17 @@ class BrowserSession:
 
         def on_request(event) -> None:
             request_url = event["request"]["url"]
+            # about: and data: never leave the browser. Continuing them lets the
+            # POST harness submit from a local document. Any later http request
+            # still stops here.
+            if request_url.startswith(("about:", "data:")):
+                try:
+                    cdp.send(
+                        "Fetch.continueRequest", {"requestId": event["requestId"]}
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                return
             decision = self.run.check(request_url, "S5", log_allow=False)
             if decision.refused:
                 state.blocked.append(_truncate(request_url, 300))
@@ -400,6 +443,29 @@ class BrowserSession:
         )
         return page, cdp, state
 
+    def _load(
+        self,
+        page: Page,
+        url: str,
+        timeout_ms: int,
+        *,
+        method: str,
+        parameter: str,
+        value: str,
+    ) -> None:
+        if method != "POST":
+            page.goto(url, wait_until="load", timeout=timeout_ms)
+            return
+        # The harness itself is not a network request. The submit is the POST,
+        # and the S5 fence sees that request before it leaves the browser.
+        page.set_content(
+            _post_harness(url, parameter, value),
+            wait_until="domcontentloaded",
+            timeout=timeout_ms,
+        )
+        with page.expect_navigation(wait_until="load", timeout=timeout_ms):
+            page.locator("#xsh").evaluate("form => form.submit()")
+
     def _navigate(
         self,
         context: BrowserContext,
@@ -409,6 +475,9 @@ class BrowserSession:
         requires_interaction: bool,
         activate_nonce: str | None,
         phase: str,
+        method: str = "GET",
+        parameter: str = "",
+        value: str = "",
     ) -> Verification:
         remaining_ms = int(self.run.remaining_seconds() * 1000)
         if remaining_ms <= 0:
@@ -426,7 +495,14 @@ class BrowserSession:
         activation = ""
         try:
             try:
-                page.goto(url, wait_until="load", timeout=timeout_ms)
+                self._load(
+                    page,
+                    url,
+                    timeout_ms,
+                    method=method,
+                    parameter=parameter,
+                    value=value,
+                )
             except PlaywrightTimeoutError:
                 failure = BrowserFailure(
                     code="TIMEOUT",

@@ -32,8 +32,20 @@ def target_slug(host: str) -> str:
     return slug or "unknown"
 
 
-def finding_id(host: str, path: str, parameter: str, context: str, family: str) -> str:
-    material = "\x1f".join((host.lower(), path or "/", parameter, context, family))
+def finding_id(
+    host: str,
+    path: str,
+    parameter: str,
+    context: str,
+    family: str,
+    method: str = "GET",
+) -> str:
+    # GET stays on the original material so existing finding ids do not move.
+    # Any other method is part of the id, so a POST sink cannot collide with a GET sink.
+    parts = [host.lower(), path or "/", parameter, context, family]
+    if method != "GET":
+        parts.append(method)
+    material = "\x1f".join(parts)
     return "f-" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
 
 

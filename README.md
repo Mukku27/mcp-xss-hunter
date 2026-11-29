@@ -118,6 +118,7 @@ which is what clients launch.
 ```bash
 uv run xss-hunter scope
 uv run xss-hunter scan --url http://127.0.0.1:5117/body --parameter q
+uv run xss-hunter scan --url http://127.0.0.1:5117/form --parameter q --method POST
 uv run xss-hunter evidence f-70a19cebb2d3
 ```
 
@@ -222,6 +223,9 @@ between stages and applied to the next network or browser operation.
 - `parameter`: required, `^[A-Za-z0-9_.\[\]-]{1,128}$`.
 - `context_override`: optional, one of `html_body`, `attribute`, `script`, `url`. It forces the
   hypothesis but still has to pass the browser proof gate.
+- `method`: optional, `GET` (default) or `POST`. POST sends the parameter as one form field and
+  still has to pass the browser proof gate. A redirect that is not 307 or 308 becomes GET and
+  drops the body.
 
 ### `get_evidence(finding_id)`
 
@@ -398,10 +402,10 @@ The bundled lab also serves a normal-looking storefront (`/catalog`, `/products`
 linked from nowhere. [`docs/lab-trials.md`](docs/lab-trials.md) records what the tool found on those
 pages, then on local Juice Shop and local DVWA.
 
-- **Reflected GET input only.** The classifier sees what the server returns for one query parameter.
-  DOM-only sinks (for example Juice Shop's search), stored XSS, and POST bodies are out of scope.
-  Measured, not assumed: see [`docs/lab-trials.md`](docs/lab-trials.md).
-- **One parameter, one URL.** No crawling, forms, headers, JSON bodies, or multi-step flows.
+- **One reflected parameter.** `method` is `GET` (query string) or `POST` (one
+  `application/x-www-form-urlencoded` field). DOM-only sinks, stored XSS, JSON bodies, and headers
+  are out of scope. Measured for the DOM case: see [`docs/lab-trials.md`](docs/lab-trials.md).
+- **One parameter, one URL.** No crawling, no multi-step flows.
 - **No authentication.** No cookies, sessions, or logged-in profiles are used or accepted.
 - **Chromium only.** The recorded browser is Chromium; other engines are not tested.
 - **Strict network fence.** Pages that need a third-party CDN or font may fail to execute because S5
@@ -505,8 +509,7 @@ uv run ruff check .
 uv run pytest -q
 ```
 
-GitHub Actions runs both on Python 3.12 with Chromium. Locally, 119 tests passed on Python 3.12.14
-with Chromium 156.0.8078.4.
+GitHub Actions runs both on Python 3.12 with Chromium. The suite is 132 tests.
 
 | Suite | What it proves |
 |---|---|
@@ -518,8 +521,10 @@ with Chromium 156.0.8078.4.
 | `tests/test_scan_refusal.py` | True positive, encoded negative twice, scope refusal, redirect escape, S5 subresource and meta refresh, URL-click finding, multi-reflection, stable IDs, run budget |
 | `tests/test_result.py` | Array caps, 4 KB budget, valid JSON, real totals, `truncated` |
 | `tests/test_evidence.py` | Evidence tree, hash integrity, tamper refusal |
-| `tests/test_server_stdio.py` | A real MCP Python SDK client over stdio: `tools/list`, refusal, invalid input, log line |
+| `tests/test_server_stdio.py` | A real MCP Python SDK client over stdio: tools, resources, the review prompt, refusal, invalid input |
 | `tests/test_scan_contexts.py` | Full browser pipeline for attribute and script contexts |
+| `tests/test_cli.py` | Operator commands: scope, refusal with zero requests, a confirmed lab scan, evidence lookup |
+| `tests/test_post.py` | Form POST confirm, encoded POST hold, GET-on-POST-sink hold, 302 body drop, 307 body keep |
 
 The test suite uses a local canary HTTP server for the scope tests. No test targets a public host.
 

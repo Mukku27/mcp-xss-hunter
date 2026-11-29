@@ -33,7 +33,9 @@ caller
 S0/S1  normalize the URL, exact host:port allowlist
        refuse ──▶ OUT_OF_SCOPE + one JSONL line, zero requests
   ▼
-probe  unique marker, redirects followed by hand, every hop re-checked (S2)
+probe  unique marker, GET query or one POST form field
+       redirects followed by hand, every hop re-checked (S2)
+       302/303 become GET; 307/308 keep the POST body
   ▼
 locate every marker occurrence in the response body
   ▼

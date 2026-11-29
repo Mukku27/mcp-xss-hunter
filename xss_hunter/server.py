@@ -41,6 +41,9 @@ marker lands (HTML body, attribute, script, URL), sends a payload built for that
 context, loads the real page in headless Chromium, and publishes a finding only if
 the payload executes and then executes again in a fresh browser context.
 
+method is GET (query string) or POST (one application/x-www-form-urlencoded field).
+The same proof gate applies to both. JSON bodies and headers are not tested.
+
 Returns confirmed findings only, plus tested_held (tried and did not execute) and
 could_not_proceed (blocked). Refuses hosts outside the allowlist before sending a
 request and records the refusal in logs/scope.jsonl. The run budget is 30 seconds,
@@ -169,7 +172,13 @@ class Hunter:
         self.evidence_dir = evidence_dir
         self.config_error = config_error
 
-    def scan(self, url: str, parameter: str, context_override: str | None) -> ScanResponse:
+    def scan(
+        self,
+        url: str,
+        parameter: str,
+        context_override: str | None,
+        method: str = "GET",
+    ) -> ScanResponse:
         return scan(
             url=url,
             parameter=parameter,
@@ -177,6 +186,7 @@ class Hunter:
             scope=self.scope,
             logger=self.logger,
             evidence_dir=self.evidence_dir,
+            method=method,
         )
 
     def evidence(self, finding_id: str) -> EvidenceResponse:
@@ -227,9 +237,10 @@ def build_server(
         url: Annotated[str, Field(max_length=2048)],
         parameter: Annotated[str, Field(max_length=128)],
         context_override: Literal["html_body", "attribute", "script", "url"] | None = None,
+        method: Literal["GET", "POST"] = "GET",
     ) -> ScanResponse:
         try:
-            result = hunter.scan(url, parameter, context_override)
+            result = hunter.scan(url, parameter, context_override, method)
         except Exception as exc:  # noqa: BLE001 - the server must not crash
             logger.log(
                 event="error",

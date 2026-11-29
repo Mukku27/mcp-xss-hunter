@@ -25,7 +25,7 @@ from .models import (
     Totals,
 )
 from .payloads import PayloadAttempt, select, select_override
-from .probe import probe, with_parameter
+from .probe import probe, request_location
 from .result import bound_scan
 from .runctx import BUDGET_NEEDS, RunContext
 from .scope import Scope
@@ -33,14 +33,18 @@ from .verify import BrowserSession, Verification
 
 PARAMETER_RE = re.compile(r"^[A-Za-z0-9_.\[\]-]{1,128}$")
 CONTEXT_OVERRIDES = frozenset({"html_body", "attribute", "script", "url"})
+METHODS = frozenset({"GET", "POST"})
 
 
-def _base_response(run: RunContext, url: str, host: str, scope: str) -> ScanResponse:
+def _base_response(
+    run: RunContext, url: str, host: str, scope: str, method: str
+) -> ScanResponse:
     return ScanResponse(
         status="completed",
         run_id=run.run_id,
         target=Target(url=url, host=host, scope=scope),
         parameter=run.parameter,
+        method=method if method in METHODS else "GET",
         limits=run.limits(),
         totals=Totals(confirmed=0, tested_held=0, could_not_proceed=0),
     )
@@ -119,6 +123,7 @@ def scan(
     scope: Scope,
     logger: JsonlLogger,
     evidence_dir: Path,
+    method: str = "GET",
 ) -> ScanResponse:
     """Run one scan. This function never raises for expected failures."""
     parameter = parameter if isinstance(parameter, str) else ""
@@ -134,7 +139,13 @@ def scan(
     # not a target finding, and it still gets a run id in the log.
     if not isinstance(url, str) or not url.strip():
         logger.log(event="error", run_id=run.run_id, tool="scan_xss", reason="invalid_url")
-        return _invalid(run, url if isinstance(url, str) else "", "missing_url", "url is required")
+        return _invalid(
+            run,
+            url if isinstance(url, str) else "",
+            "missing_url",
+            "url is required",
+            method,
+        )
     if not PARAMETER_RE.fullmatch(parameter):
         logger.log(
             event="error",
@@ -148,6 +159,22 @@ def scan(
             url,
             "parameter",
             "parameter must match ^[A-Za-z0-9_.\\[\\]-]{1,128}$",
+            method,
+        )
+    if not isinstance(method, str) or method not in METHODS:
+        logger.log(
+            event="error",
+            run_id=run.run_id,
+            tool="scan_xss",
+            url=url if isinstance(url, str) else "",
+            reason="invalid_method",
+        )
+        return _invalid(
+            run,
+            url if isinstance(url, str) else "",
+            "method",
+            "method must be GET or POST",
+            "GET",
         )
     if context_override is not None and context_override not in CONTEXT_OVERRIDES:
         logger.log(
@@ -162,6 +189,7 @@ def scan(
             url,
             "context_override",
             "context_override must be one of html_body, attribute, script, url",
+            method,
         )
 
     logger.log(event="scan_start", run_id=run.run_id, tool="scan_xss", url=url)
@@ -169,7 +197,7 @@ def scan(
     # S0/S1: normalize and decide before the first request exists.
     decision = run.check(url, "S1")
     if decision.refused:
-        response = _base_response(run, decision.url, decision.host, "refused")
+        response = _base_response(run, decision.url, decision.host, "refused", method)
         return _finish(
             run,
             response.model_copy(
@@ -184,10 +212,10 @@ def scan(
             ),
         )
 
-    base = _base_response(run, decision.url, decision.host, "allowed")
+    base = _base_response(run, decision.url, decision.host, "allowed", method)
 
     marker = new_nonce()
-    outcome = probe(decision.url, parameter, marker, run)
+    outcome = probe(decision.url, parameter, marker, run, method=method)
     if not outcome.ok:
         failure = outcome.failure
         assert failure is not None
@@ -297,6 +325,7 @@ def scan(
             parameter,
             value=outcome.marker,
             nonces={attempt.nonce for _, attempt in supported},
+            method=method,
         )
         if not baseline.ok:
             failure = baseline.failure
@@ -343,6 +372,7 @@ def scan(
                 parameter,
                 attempt.context,
                 attempt.family,
+                method,
             )
             verification = browser.attempt(
                 outcome.url,
@@ -350,6 +380,7 @@ def scan(
                 attempt.payload,
                 attempt.nonce,
                 attempt.requires_interaction,
+                method=method,
             )
 
             observation_error = ""
@@ -441,6 +472,7 @@ def scan(
                 attempt.payload,
                 attempt.nonce,
                 attempt.requires_interaction,
+                method=method,
             )
             if not replay.ok:
                 failure = replay.failure
@@ -482,11 +514,15 @@ def scan(
                 parameter,
                 attempt.context,
                 attempt.family,
+                method,
             )
             finding = Finding(
                 finding_id=fid,
                 url=base.target.url,
-                injection_url=with_parameter(outcome.url, parameter, attempt.payload),
+                injection_url=request_location(
+                    outcome.url, parameter, attempt.payload, method
+                ),
+                method=method,
                 parameter=parameter,
                 context=attempt.context,
                 sub_context=attempt.sub_context,
@@ -503,7 +539,9 @@ def scan(
                 ),
                 evidence="",
                 reproduce=(
-                    f'scan_xss(url="{base.target.url}", parameter="{parameter}")'
+                    f'scan_xss(url="{base.target.url}", parameter="{parameter}"'
+                    + (f', method="{method}"' if method != "GET" else "")
+                    + ")"
                 ),
                 browser=verification.browser or replay.browser,
                 timestamp=utc_now(),
@@ -566,8 +604,10 @@ def scan(
         )
 
 
-def _invalid(run: RunContext, url: str, field: str, message: str) -> ScanResponse:
-    response = _base_response(run, url[:300], "", "unknown")
+def _invalid(
+    run: RunContext, url: str, field: str, message: str, method: str = "GET"
+) -> ScanResponse:
+    response = _base_response(run, url[:300], "", "unknown", method)
     return _finish(
         run,
         response.model_copy(

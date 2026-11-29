@@ -37,6 +37,13 @@ def _parser() -> argparse.ArgumentParser:
     scan_cmd.add_argument("--url", required=True, help="authorized http(s) URL")
     scan_cmd.add_argument("--parameter", required=True, help="one parameter name")
     scan_cmd.add_argument(
+        "--method",
+        choices=["GET", "POST"],
+        default="GET",
+        type=str.upper,
+        help="GET puts the parameter in the query string; POST sends one form field",
+    )
+    scan_cmd.add_argument(
         "--context",
         choices=_CONTEXTS,
         default=None,
@@ -87,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
             url=parsed.url,
             parameter=parsed.parameter,
             context_override=parsed.context,
+            method=parsed.method,
             scope=runtime.scope,
             logger=runtime.logger,
             evidence_dir=runtime.evidence_dir,
