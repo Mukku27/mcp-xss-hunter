@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- `xss-hunter scan`, `scope`, and `evidence` commands. With no arguments the process still
+  serves MCP over stdio.
 - MCP resources for the allowlist and a confirmed finding, a `review_parameter` prompt, and
   tool annotations (read-only, idempotent, not open-world, not destructive).
 - GitHub Actions runs Ruff and the test suite on Python 3.12 with Chromium.

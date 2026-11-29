@@ -10,7 +10,9 @@ at the last step, confirm.
 
 ## MCP surface
 
-Three tools over stdio: `scan_xss`, `get_evidence`, `list_scope`. Expected failures stay inside
+Three tools over stdio: `scan_xss`, `get_evidence`, `list_scope`. The `xss-hunter` command calls
+the same `scan()` function and prints the same JSON; with no arguments it serves stdio, so an
+existing client configuration does not change. Expected failures stay inside
 the structured result (`is_error` stays false) so the agent can read `code` and `needs`.
 
 `scan_xss` is annotated as not read-only, not idempotent, not destructive, and not open-world.
