@@ -124,6 +124,9 @@ def test_stdio_client_can_list_and_call_every_tool(tmp_path):
         "script",
         "url",
     ]
+    assert "method" not in scan_schema["required"]
+    assert scan_schema["properties"]["method"]["default"] == "GET"
+    assert scan_schema["properties"]["method"]["enum"] == ["GET", "POST"]
 
     assert result["scope"]["hosts"] == ["127.0.0.1:5117"]
     assert result["scope"]["count"] == 1

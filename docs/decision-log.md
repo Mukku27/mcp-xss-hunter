@@ -318,3 +318,22 @@ rather than hidden.
 6. **Recordings.** `docs/demo.mp4` is 178.4 seconds. Codex drove the tools in a terminal.
    `docs/demo-narrated.mp4` is the narrated cut (133.9 seconds). `docs/demo-opencode.mp4` is an
    OpenCode session (133.8 seconds). Durations are `ffprobe` measurements at 1920×1080.
+
+---
+
+## D19. POST is one form field, with the same gate
+
+**Choice.** `method` is `GET` or `POST`. GET puts the marker in the query string. POST sends one
+`application/x-www-form-urlencoded` field and removes that parameter from the query so the marker
+is not also in the URL. A 302/303 becomes GET with no body. A 307/308 keeps the POST body. The
+browser submits a local harness form whose action is the allowlisted URL. `about:` and `data:`
+documents are continued by the S5 fence because they do not leave the browser; every http(s)
+request is still checked.
+
+**Why.** Reflected XSS often lives on a form POST, and a GET-only probe reports that sink as
+"not reflected". The proof rule does not change: two nonce signals, fresh context, hashed
+evidence. JSON bodies, headers, and multipart uploads are still out, because each is a different
+parser and a different place for the marker to hide.
+
+**Rejected.** Putting the POST payload into the query string as well. That would test a different
+request than the form the page actually submits.

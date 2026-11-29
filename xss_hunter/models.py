@@ -39,6 +39,7 @@ class Finding(BaseModel):
     finding_id: str
     url: str
     injection_url: str = ""
+    method: Literal["GET", "POST"] = "GET"
     parameter: str
     context: str
     sub_context: str
@@ -95,6 +96,7 @@ class ScanResponse(BaseModel):
     run_id: str
     target: Target
     parameter: str
+    method: Literal["GET", "POST"] = "GET"
     confirmed: list[Finding] = Field(default_factory=list)
     tested_held: list[Held] = Field(default_factory=list)
     could_not_proceed: list[Blocked] = Field(default_factory=list)
@@ -117,6 +119,7 @@ class Evidence(BaseModel):
     evidence: str
     url: str
     injection_url: str = ""
+    method: Literal["GET", "POST"] = "GET"
     parameter: str
     context: str
     sub_context: str

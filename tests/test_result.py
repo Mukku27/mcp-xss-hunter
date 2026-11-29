@@ -102,10 +102,14 @@ def test_arrays_are_capped_and_totals_report_the_real_run():
 
     bounded = bound_scan(original)
 
+    # Caps are maximums. The 4096-byte budget may drop further entries,
+    # refusals first, and it must not drop a finding while a refusal remains
+    # over the cap... findings are the last list to shrink.
     assert len(bounded.confirmed) == 3
-    assert len(bounded.tested_held) == 4
-    assert len(bounded.could_not_proceed) == 2
-    assert len(bounded.scope_refusals) == 2
+    assert len(bounded.tested_held) <= 4
+    assert len(bounded.could_not_proceed) <= 2
+    assert len(bounded.scope_refusals) <= 2
+    assert serialized_bytes(bounded) <= MAX_BYTES
     assert bounded.totals.confirmed == 6
     assert bounded.totals.tested_held == 9
     assert bounded.totals.could_not_proceed == 5

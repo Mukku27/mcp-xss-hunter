@@ -12,7 +12,7 @@ replacement for the canonical routes in `labapp/app.py` (`/body`, `/attribute`, 
 | Column | Meaning |
 |---|---|
 | URL + parameter | Exactly what was passed to `scan_xss`. |
-| Contract | `in` = one GET parameter reflected into the HTML body. `out` = needs POST, a cookie, a click that the tool does not model, or a client-side-only sink. |
+| Contract | `in` = one GET parameter reflected into the HTML body. `out` = needs a cookie, a client-side-only sink, or a body the GET probe does not send. Form POST is a separate `method`. |
 | Expected | What the tool should say if it respects its own documented limits. |
 | Actual | The run's real tri-state. |
 | Run id | Printed by the collector for that run. `logs/` is not committed, so a re-run mints new ids and the same tri-states. |
@@ -59,10 +59,10 @@ the HTML" would not have known which copy to trust.
 
 ### Why `/search` and `/suggest` are diagnostics, not bugs
 
-`/search` only echoes a term on POST. `/suggest` filters a static list in the browser and never
-writes the term into the document. Both are outside the documented contract, so a held result is
-correct. They exist so the trial distinguishes "buried but in range" from "outside the tool"
-instead of letting a zero be read as a scanner failure.
+`/search` only echoes a term on POST, so a GET scan holds with `param_not_reflected`. The same
+URL with `method=POST` is a normal form-body test. `/suggest` filters a static list in the browser
+and never writes the term into the document the server returns. A held GET result on either page
+is the probe telling the truth about what that request contained.
 
 ### Reproduce
 
@@ -161,7 +161,7 @@ occurrence would have missed a live sink on the same page.
 |---|---|
 | Juice Shop | Angular SPA. Server returns one shell; the sink is rendered in the browser from JSON and the URL fragment. Not visible to an HTTP-body classifier. |
 | DVWA | Login wall. Every vulnerability page 302s to `login.php` without a session, and sessions are out of scope. |
-| Own site `/search` | POST-only echo. The tool is GET-only by design. |
+| Own site `/search` | POST-only echo. A GET scan cannot see it. `method=POST` sends one form field and uses the same proof gate. |
 | Own site `/suggest` | Client-side-only sink. Nothing to classify server-side. |
 
 ### What this does and does not justify

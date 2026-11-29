@@ -157,6 +157,7 @@ def _replay_markdown(finding: Finding, artifacts: list[Artifact]) -> str:
 ## What was observed
 
 - Target: `{finding.url}`
+- Method: `{finding.method}`
 - Parameter: `{finding.parameter}`
 - Injection URL: `{finding.injection_url}`
 - Context: `{finding.context}/{finding.sub_context}`

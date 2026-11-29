@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- `scan_xss` accepts `method=POST` for one form field. The allowlist, redirect rules, and
+  two-signal proof gate are the same as GET. A 302 drops the body; a 307 keeps it.
 - `xss-hunter scan`, `scope`, and `evidence` commands. With no arguments the process still
   serves MCP over stdio.
 - MCP resources for the allowlist and a confirmed finding, a `review_parameter` prompt, and
