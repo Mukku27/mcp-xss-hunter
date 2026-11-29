@@ -8,6 +8,20 @@ It writes evidence locally and returns a bounded JSON result.
 Nothing in the pipeline promotes a reflection into a finding. A stage can only hold, block, or,
 at the last step, confirm.
 
+## MCP surface
+
+Three tools over stdio: `scan_xss`, `get_evidence`, `list_scope`. Expected failures stay inside
+the structured result (`is_error` stays false) so the agent can read `code` and `needs`.
+
+`scan_xss` is annotated as not read-only, not idempotent, not destructive, and not open-world.
+It writes a local evidence tree and sends requests only to allowlisted hosts. `get_evidence` and
+`list_scope` are read-only and idempotent.
+
+`xss-hunter://scope` returns the allowlist as JSON. `xss-hunter://findings/{finding_id}` returns
+one integrity-checked record, or a not-found error. The `review_parameter` prompt tells the agent
+to read scope first and to treat only `confirmed` as a finding. Prompt arguments are flattened to
+a single line before they are echoed, so a newline in a URL cannot insert a new instruction.
+
 ## Pipeline
 
 ```
@@ -38,7 +52,7 @@ result   confirmed[] | tested_held[] | could_not_proceed[]
 
 | Module | Responsibility |
 |---|---|
-| `xss_hunter/server.py` | MCP registration, input schemas, typed tool results |
+| `xss_hunter/server.py` | MCP tools, resources, the review prompt, typed results |
 | `xss_hunter/scan.py` | Order of stages and the downgrade rules |
 | `xss_hunter/scope.py` | URL normalization and the allowlist match |
 | `xss_hunter/logging_jsonl.py` | Append-only `logs/scope.jsonl` |

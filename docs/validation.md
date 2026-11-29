@@ -1,7 +1,8 @@
 # Client validation
 
-Two real MCP clients were exercised against the final server. The Python SDK client in
-`tests/test_server_stdio.py` is a third caller. The negotiated protocol revision was `2025-11-25` in
+Two real MCP clients were exercised against the server as it stood for those sessions. The Python
+SDK client in `tests/test_server_stdio.py` is another caller and now also checks resources, the
+review prompt, and tool annotations. The negotiated protocol revision was `2025-11-25` in
 every case. A raw `initialize` request asking for `2026-07-28` also received `2025-11-25`.
 
 Commands below use `/abs/path/to/mcp-xss-hunter`; substitute the checkout path. The lab must be

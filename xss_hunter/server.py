@@ -6,6 +6,7 @@ which keeps the synchronous Playwright API off the protocol's event loop.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -13,7 +14,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from mcp.server import MCPServer
-from mcp.types import CallToolResult, TextContent
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from . import __version__
@@ -59,8 +61,52 @@ Return the hosts this server is allowed to test.
 
 Call this before scan_xss if you are unsure whether a target is in scope. Read-only
 and idempotent. Matching is exact host:port; ports always participate. An empty
-list means every target is refused.
+list means every target is refused. The same document is available as the
+xss-hunter://scope resource.
 """
+
+SCOPE_RESOURCE_DESCRIPTION = """\
+Exact host:port allowlist this process will test.
+
+Read this before scan_xss. Ports always participate. Wildcards are not
+supported. An empty list means every target is refused. This resource does
+not contact any target.
+"""
+
+FINDING_RESOURCE_DESCRIPTION = """\
+Integrity-checked record for one confirmed finding.
+
+The id comes from scan_xss. The body is the stored finding: payload, context,
+signal, replay, and artifact hashes. Screenshots stay on disk and are not
+inlined. An unknown id is a not-found error.
+"""
+
+REVIEW_PROMPT_DESCRIPTION = """\
+Test one allowlisted URL parameter and report only browser-proven XSS.
+
+Reflections that do not execute are not findings. Out-of-scope hosts are not
+scanned.
+"""
+
+
+def _one_line(value: str, limit: int) -> str:
+    """Drop control characters so a prompt argument cannot break the instructions."""
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in value)
+    return " ".join(cleaned.split())[:limit]
+
+
+_READ_ONLY = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
+)
+_SCAN_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=False,
+)
 
 
 def _tool_result(model: BaseModel, summary: str) -> CallToolResult:
@@ -151,7 +197,12 @@ def build_server(
         ),
     )
 
-    @server.tool(name="scan_xss", description=SCAN_DESCRIPTION)
+    @server.tool(
+        name="scan_xss",
+        title="Scan one parameter",
+        description=SCAN_DESCRIPTION,
+        annotations=_SCAN_ANNOTATIONS,
+    )
     def scan_xss(
         url: Annotated[str, Field(max_length=2048)],
         parameter: Annotated[str, Field(max_length=128)],
@@ -183,7 +234,12 @@ def build_server(
             )
         return _tool_result(result, _summary_scan(result))  # type: ignore[return-value]
 
-    @server.tool(name="get_evidence", description=EVIDENCE_DESCRIPTION)
+    @server.tool(
+        name="get_evidence",
+        title="Read a finding",
+        description=EVIDENCE_DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
     def get_evidence(finding_id: Annotated[str, Field(max_length=64)]) -> EvidenceResponse:
         try:
             result = hunter.evidence(finding_id)
@@ -206,7 +262,12 @@ def build_server(
         )
         return _tool_result(result, summary)  # type: ignore[return-value]
 
-    @server.tool(name="list_scope", description=SCOPE_DESCRIPTION)
+    @server.tool(
+        name="list_scope",
+        title="List allowed hosts",
+        description=SCOPE_DESCRIPTION,
+        annotations=_READ_ONLY,
+    )
     def list_scope() -> ScopeResponse:
         result = ScopeResponse(
             hosts=list(scope.hosts),
@@ -223,6 +284,66 @@ def build_server(
         )
         summary = f"list_scope: {result.count} allowed host(s)"
         return _tool_result(result, summary)  # type: ignore[return-value]
+
+    @server.resource(
+        "xss-hunter://scope",
+        name="scope",
+        title="Allowlist",
+        description=SCOPE_RESOURCE_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def scope_resource() -> str:
+        document = {
+            "hosts": list(scope.hosts),
+            "count": len(scope.hosts),
+            "ports_matter": True,
+            "wildcards": False,
+            "note": (
+                "exact normalized host:port; missing target ports normalize to 80/443; "
+                "wildcards are not supported; empty means everything is refused"
+            ),
+        }
+        if config_error:
+            document["error"] = {"code": "SCOPE_CONFIG_INVALID", "message": config_error}
+        return json.dumps(document)
+
+    @server.resource(
+        "xss-hunter://findings/{finding_id}",
+        name="finding",
+        title="Finding evidence",
+        description=FINDING_RESOURCE_DESCRIPTION,
+        mime_type="application/json",
+    )
+    def finding_resource(finding_id: str) -> str:
+        result = hunter.evidence(finding_id)
+        if result.finding is None:
+            message = result.error.message if result.error else "finding not found"
+            raise ResourceNotFoundError(message)
+        return result.finding.model_dump_json()
+
+    @server.prompt(
+        name="review_parameter",
+        title="Review one parameter",
+        description=REVIEW_PROMPT_DESCRIPTION,
+    )
+    def review_parameter(url: str, parameter: str) -> str:
+        safe_url = _one_line(url, 2048)
+        safe_parameter = _one_line(parameter, 128)
+        return (
+            "Test this parameter with the xss-hunter tools.\n"
+            f"URL: {safe_url}\n"
+            f"Parameter: {safe_parameter}\n"
+            "\n"
+            "1. Read the xss-hunter://scope resource, or call list_scope. "
+            "If the host is not an exact allowlisted host:port, stop. Do not call scan_xss.\n"
+            "2. Call scan_xss with this URL and parameter.\n"
+            "3. Treat only entries in confirmed as findings. "
+            "tested_held means the payload did not execute. "
+            "could_not_proceed means a stage was blocked; quote its needs field.\n"
+            "4. For each confirmed finding_id, call get_evidence and cite the payload, "
+            "signal, and replay result. Do not paste raw HTML or screenshot bytes.\n"
+            "5. Do not describe a reflected string as XSS."
+        )
 
     return server
 
