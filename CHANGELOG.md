@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+- GitHub Actions runs Ruff and the test suite on Python 3.12 with Chromium.
+- Package metadata: classifiers, keywords, and project URLs.
+
 ## 0.1.0 — 2026-11-12
 
 First published release.

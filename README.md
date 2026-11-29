@@ -481,10 +481,12 @@ tail -5 logs/scope.jsonl
 ## Tests
 
 ```bash
+uv run ruff check .
 uv run pytest -q
 ```
 
-119 tests, all passing on Python 3.12.14 with Chromium 156.0.8078.4.
+GitHub Actions runs both on Python 3.12 with Chromium. Locally, 119 tests passed on Python 3.12.14
+with Chromium 156.0.8078.4.
 
 | Suite | What it proves |
 |---|---|
