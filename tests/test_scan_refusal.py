@@ -61,8 +61,8 @@ def test_empty_allowlist_refuses(tmp_path):
 
 
 def test_true_positive_is_confirmed_only_after_a_fresh_context_replay(lab, tmp_path):
-    # AC-01: the payload fires, then fires again in a brand-new context. Only
-    # then is it a finding, with an evidence bundle on disk.
+    # The payload fires, then fires again in a brand-new context. Only then
+    # is it a finding, with an evidence bundle on disk.
     base, host, _ = lab
     result = run(f"{base}/body", hosts=(host,), tmp_path=tmp_path)
 

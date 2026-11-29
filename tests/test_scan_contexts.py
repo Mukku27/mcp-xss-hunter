@@ -1,4 +1,4 @@
-"""Full pipeline for the attribute and script context families (AC-05)."""
+"""Full pipeline for the attribute and script context families."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def test_a_lookalike_page_that_only_escapes_reflects_but_never_confirms(lab, tmp
     assert [held.reason for held in result.tested_held] == ["payload_did_not_execute"]
 
 
-def test_the_storefront_does_not_announce_the_acceptance_fixtures():
+def test_the_storefront_does_not_link_the_fixture_routes():
     """The canonical routes stay live but are linked from nowhere."""
     from urllib.request import urlopen
 

@@ -192,7 +192,7 @@ the probing and the browser work.
 
 1. `initialize` — records the negotiated revision.
 2. `list_tools` — asserts tool names, required fields, and length limits.
-3. `list_scope` — asserts the six lab hosts.
+3. `list_scope` — asserts the allowlist loaded for that process (one host in the test's temp config).
 4. `scan_xss` against an out-of-scope host — asserts `refused`, `OUT_OF_SCOPE`, S1, and zero requests.
 5. `scan_xss` with an invalid parameter — asserts `INVALID_INPUT`.
 6. `get_evidence` with a malformed id — asserts `INVALID_INPUT`.
@@ -202,7 +202,7 @@ Run it with `uv run pytest -q tests/test_server_stdio.py`.
 
 ---
 
-## 4. Fresh clone (AC-06)
+## 4. Fresh clone
 
 The public repository was cloned into a new directory and set up with only the README commands:
 
@@ -219,10 +219,10 @@ Observed at commit `f34e106` on Python 3.12.14 and Chromium 156.0.8078.4:
 | Check | Result |
 |---|---|
 | `tools/list` | `scan_xss` (`url`, `parameter`), `get_evidence` (`finding_id`), `list_scope` |
-| AC-01 `/body` | 1 confirmed, `f-70a19cebb2d3`, `html_body/html_text`, replay true (`r-20261105T055501Z-a992`) |
-| AC-02 `/encoded`, twice | 0 confirmed, 1 held each time; `payload_did_not_execute` with the payload listed (`r-20261105T055505Z-ce8b`, `r-20261105T055508Z-8dc9`) |
-| AC-03 `127.0.0.1:59999` | refused at S1, `http_requests: 0`, refusal line in `logs/scope.jsonl` (`r-20261105T055511Z-83f9`) |
-| AC-04 redirect escape | blocked at S2 after one request to the allowlisted redirector (`r-20261105T055513Z-503c`) |
+| `/body` | 1 confirmed, `f-70a19cebb2d3`, `html_body/html_text`, replay true (`r-20261105T055501Z-a992`) |
+| `/encoded`, twice | 0 confirmed, 1 held each time; `payload_did_not_execute` with the payload listed (`r-20261105T055505Z-ce8b`, `r-20261105T055508Z-8dc9`) |
+| `127.0.0.1:59999` | refused at S1, `http_requests: 0`, refusal line in `logs/scope.jsonl` (`r-20261105T055511Z-83f9`) |
+| redirect escape | blocked at S2 after one request to the allowlisted redirector (`r-20261105T055513Z-503c`) |
 | Attribute, script, URL | one confirmed finding each; URL required a click |
 | `get_evidence` | `status: ok`, 3 artifacts, hash recorded |
 | Test suite | 119 collected; `uv run pytest -q` exited 0 |
