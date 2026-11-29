@@ -111,6 +111,19 @@ uv run python -m labapp
 # Deliberately vulnerable lab on http://127.0.0.1:5117 (localhost only; do not deploy)
 ```
 
+The same engine is available as a command. It prints one JSON document and uses the same allowlist,
+log, and evidence directory as the server. With no arguments, `xss-hunter` still serves MCP on stdio,
+which is what clients launch.
+
+```bash
+uv run xss-hunter scope
+uv run xss-hunter scan --url http://127.0.0.1:5117/body --parameter q
+uv run xss-hunter evidence f-70a19cebb2d3
+```
+
+`scan` exits 0 when it produced a result, including a refusal or a hold. Usage errors exit 2.
+A refusal still sends no request.
+
 The MCP server is normally started by the client over stdio. To smoke-test it with the Inspector CLI:
 
 ```bash

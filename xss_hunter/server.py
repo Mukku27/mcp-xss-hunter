@@ -6,10 +6,10 @@ which keeps the synchronous Playwright API off the protocol's event loop.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -107,6 +107,26 @@ _SCAN_ANNOTATIONS = ToolAnnotations(
     idempotent_hint=False,
     open_world_hint=False,
 )
+
+
+SCOPE_NOTE = (
+    "exact normalized host:port; missing target ports normalize to 80/443; "
+    "wildcards are not supported; empty means everything is refused"
+)
+
+
+def scope_response(scope: Scope, config_error: str | None) -> ScopeResponse:
+    """The allowlist document shared by the tool, the resource, and the CLI."""
+    return ScopeResponse(
+        hosts=list(scope.hosts),
+        count=len(scope.hosts),
+        note=SCOPE_NOTE,
+        error=(
+            ErrorInfo(code="SCOPE_CONFIG_INVALID", message=config_error)
+            if config_error
+            else None
+        ),
+    )
 
 
 def _tool_result(model: BaseModel, summary: str) -> CallToolResult:
@@ -269,19 +289,7 @@ def build_server(
         annotations=_READ_ONLY,
     )
     def list_scope() -> ScopeResponse:
-        result = ScopeResponse(
-            hosts=list(scope.hosts),
-            count=len(scope.hosts),
-            note=(
-                "exact normalized host:port; missing target ports normalize to 80/443; "
-                "wildcards are not supported; empty means everything is refused"
-            ),
-            error=(
-                ErrorInfo(code="SCOPE_CONFIG_INVALID", message=config_error)
-                if config_error
-                else None
-            ),
-        )
+        result = scope_response(scope, config_error)
         summary = f"list_scope: {result.count} allowed host(s)"
         return _tool_result(result, summary)  # type: ignore[return-value]
 
@@ -293,19 +301,7 @@ def build_server(
         mime_type="application/json",
     )
     def scope_resource() -> str:
-        document = {
-            "hosts": list(scope.hosts),
-            "count": len(scope.hosts),
-            "ports_matter": True,
-            "wildcards": False,
-            "note": (
-                "exact normalized host:port; missing target ports normalize to 80/443; "
-                "wildcards are not supported; empty means everything is refused"
-            ),
-        }
-        if config_error:
-            document["error"] = {"code": "SCOPE_CONFIG_INVALID", "message": config_error}
-        return json.dumps(document)
+        return scope_response(scope, config_error).model_dump_json()
 
     @server.resource(
         "xss-hunter://findings/{finding_id}",
@@ -354,17 +350,23 @@ def default_paths() -> tuple[Path, Path]:
     return log_path, evidence_dir
 
 
-def main() -> None:
-    # stdout belongs to the MCP protocol. Diagnostics go to stderr.
+@dataclass(frozen=True)
+class Runtime:
+    scope: Scope
+    logger: JsonlLogger
+    evidence_dir: Path
+    config_error: str | None
+
+
+def load_runtime() -> Runtime:
+    """Load the allowlist. A broken file becomes an empty allowlist, not an open one."""
     logging.basicConfig(stream=sys.stderr, level=logging.WARNING)
     log_path, evidence_dir = default_paths()
     logger = JsonlLogger(log_path)
-
     config_error: str | None = None
     try:
         scope = Scope(load_scope_config(config_path_from_env()))
     except ScopeConfigError as exc:
-        # Fail closed: a broken allowlist must not become "everything allowed".
         config_error = str(exc)
         scope = Scope([])
         logger.log(
@@ -374,12 +376,22 @@ def main() -> None:
             reason="scope_config_invalid",
             detail=config_error,
         )
-
-    server = build_server(
+    return Runtime(
         scope=scope,
         logger=logger,
         evidence_dir=evidence_dir,
         config_error=config_error,
+    )
+
+
+def main() -> None:
+    # stdout belongs to the MCP protocol. Diagnostics go to stderr.
+    runtime = load_runtime()
+    server = build_server(
+        scope=runtime.scope,
+        logger=runtime.logger,
+        evidence_dir=runtime.evidence_dir,
+        config_error=runtime.config_error,
     )
     server.run(transport="stdio")
 

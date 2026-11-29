@@ -31,7 +31,7 @@ Changelog = "https://github.com/Mukku27/mcp-xss-hunter/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Mukku27/mcp-xss-hunter/issues"
 
 [project.scripts]
-xss-hunter = "xss_hunter.server:main"
+xss-hunter = "xss_hunter.cli:main"
 
 [build-system]
 requires = ["hatchling"]
