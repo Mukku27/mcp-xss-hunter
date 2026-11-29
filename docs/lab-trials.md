@@ -3,8 +3,9 @@
 Three labs, one at a time. The point is to find out what `scan_xss` can prove on a page that does
 not announce its sink, then on two third-party labs, before changing any scanner code.
 
-The submission lab is still the bundled one. These trials are extra evidence, not a replacement for
-AC-01 through AC-05, whose fixtures are the canonical routes in `labapp/app.py`.
+The bundled lab is still the one the test suite drives. These trials are extra measurements, not a
+replacement for the canonical routes in `labapp/app.py` (`/body`, `/attribute`, `/script`, `/url`,
+`/encoded`).
 
 ## Reading a row
 
@@ -24,7 +25,7 @@ Tri-state is `confirmed` (a browser executed the payload and replay re-executed 
 
 `labapp/site.py` renders an ordinary storefront: home, catalog, product detail, support, share,
 reviews, search, suggestions. The header, footer and stylesheet are shared, the copy reads like a
-shop, and nothing on the page says "vulnerable". The canonical acceptance routes are still served
+shop, and nothing on the page says "vulnerable". The canonical fixture routes are still served
 but linked from nowhere, so the UI no longer gives the game away.
 
 Each sink below is a normal-looking page element. The caller still supplies the URL and parameter,
@@ -60,7 +61,7 @@ the HTML" would not have known which copy to trust.
 
 `/search` only echoes a term on POST. `/suggest` filters a static list in the browser and never
 writes the term into the document. Both are outside the documented contract, so a held result is
-correct. They exist so the scorecard distinguishes "buried but in contract" from "outside the tool"
+correct. They exist so the trial distinguishes "buried but in range" from "outside the tool"
 instead of letting a zero be read as a scanner failure.
 
 ### Reproduce
@@ -102,8 +103,8 @@ zero requests left localhost, no payload was sent, and the tool named the reason
 returning an empty success.
 
 Juice Shop's XSS challenges remain reachable by a human in a browser. Proving them would need a
-client-side renderer in the hunt path and a fragment-aware target model, which is a different
-product from the founder's one-URL-one-parameter brief. Not attempted here.
+client-side renderer in the hunt path and a fragment-aware target model. That is a different
+product from one URL and one parameter. Not attempted here.
 
 Container stopped after the rows were recorded.
 
@@ -128,9 +129,9 @@ zero payloads, and said `param_not_reflected` — the same honest answer as Juic
 reason (auth wall rather than client-side rendering).
 
 DVWA's own reflected page would very likely confirm if a session were supplied. That is deliberately
-not done: README §9 and founder §9 both put authenticated scanning out of scope, and adding a cookie
-jar to satisfy one lab would change the safety surface for every target. The row records the limit
-rather than papering over it.
+not done: authenticated scanning is out of scope, and adding a cookie jar to satisfy one lab
+would change the safety surface for every target. The row records the limit rather than papering
+over it.
 
 Container stopped after the row was recorded.
 
@@ -146,7 +147,7 @@ Three labs, twelve rows, one scanner. What separates the misses from the limits:
 | `/products` | Sink behind a non-default parameter name (`sku`) inside a normal card attribute. |
 | `/support` | Sink inside an inline widget config object, surrounded by ordinary JavaScript. |
 | `/share` | Sink in a `href` on a button that reads like a checkout flow. Reported with `requires_interaction: true`. |
-| `/reviews` | Visually identical to `/catalog`, fully escaped. Zero findings, one held. This is the AC-02 analogue on a realistic page. |
+| `/reviews` | Visually identical to `/catalog`, fully escaped. Zero findings, one held. This is the encoded-reflection case on a realistic page. |
 
 The catalog row is the one that would have fooled a weaker tool. Both copies of the term sit in the
 same text context, and the classifier collapses them to one attempt; the browser then proves the raw
@@ -166,8 +167,8 @@ occurrence would have missed a live sink on the same page.
 ### What this does and does not justify
 
 It does not justify adding a crawler, a headless renderer in the probe path, a fragment-aware target
-model, or a cookie jar. Each of those widens what the server may touch, and the founder's brief is one
-URL and one parameter.
+model, or a cookie jar. Each of those widens what the server may touch beyond one URL and one
+parameter.
 
 It does justify two small, cheaper improvements if a later pass wants them:
 

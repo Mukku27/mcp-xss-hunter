@@ -1,6 +1,6 @@
 """A deliberately vulnerable local lab.
 
-This app exists so every acceptance test is reproducible from a clean clone
+This app exists so every documented case is reproducible from a clean clone
 without pulling a third-party container. It binds 127.0.0.1 only, sends no
 external requests, and must never be deployed anywhere.
 
@@ -13,7 +13,7 @@ Two layers share the server:
 * The canonical routes below (``/body``, ``/attribute``, ``/script``,
   ``/url``, ``/encoded``, ``/multi``, redirects) keep the four injection
   contexts and the reflection-only negative case deterministic for the
-  acceptance tests and the demo. They are linked from nothing.
+  tests and the demo. They are linked from nothing.
 """
 
 from __future__ import annotations
@@ -193,8 +193,8 @@ class LabHandler(BaseHTTPRequestHandler):
         return self._send(_page("not found", "<p>not found</p>"), status=404)
 
     def do_POST(self):  # noqa: N802 - stdlib naming
-        # Diagnostic route for the scorecard: the search term is only echoed
-        # here, never on a GET response, so a GET-only scan cannot see a sink.
+        # The search term is echoed only here, never on a GET response, so a
+        # GET-only scan cannot see this sink.
         parsed = urlsplit(self.path)
         if parsed.path != "/search":
             return self._send(

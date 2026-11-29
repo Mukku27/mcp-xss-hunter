@@ -1,4 +1,4 @@
-"""Run the own-site trial rows and print one scorecard line per scan.
+"""Run the own-site trial rows and print one result line per scan.
 
 This is the Phase 1 evidence collector. It starts the bundled lab on an
 ephemeral port, scans the realistic pages one at a time with the same

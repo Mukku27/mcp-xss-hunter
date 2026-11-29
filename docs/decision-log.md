@@ -1,7 +1,7 @@
 # Decision log
 
 Every entry records a choice, the reason, and the evidence that the choice behaves as described.
-Dates are the build dates. The contract is `context/00-founder-requirements.md`.
+Dates are the build dates. The behavior these entries describe is the behavior the code and tests still enforce.
 
 ---
 
@@ -28,12 +28,12 @@ Return-type annotations generate the output schemas.
 and the Python SDK client. A raw `initialize` request that asked for `2026-07-28` received
 `2025-11-25`.
 
-**Why it matters.** The implementation plan warned that the SDK documentation and the negotiated
-revision could differ. They do. The README and submission claim `2025-11-25` only. A future review
-should re-run the handshake before claiming a newer revision.
+**Why it matters.** SDK documentation and the negotiated revision can differ. They do. The README
+claims `2025-11-25` only. A future review should re-run the handshake before claiming a newer
+revision.
 
-**Rejected.** HTTP/SSE transport. The brief asks for an agent-callable server, and stdio removes a
-listener, an auth story, and a port from the threat model.
+**Rejected.** HTTP/SSE transport. stdio removes a listener, an auth story, and a port from the
+threat model.
 
 **Rejected.** A hand-written JSON-RPC layer. The official SDK is tested against real clients and keeps
 the protocol details out of the security code.
@@ -117,15 +117,15 @@ be reported as held with `context_not_supported` rather than guessing.
 attribute breakouts, JavaScript string breakout, JSON/script breakout, and a `javascript:` URL with
 a click verifier.
 
-**Why.** The brief asks for context-matched payloads, not a fuzzer. One payload per family is
-auditable, non-destructive, and easy to explain. Each entry states its context, why it works, and the
-expected signal.
+**Why.** The catalogue is context-matched, not a fuzzer. One payload per family is auditable,
+non-destructive, and easy to explain. Each entry states its context, why it works, and the expected
+signal.
 
 **Evidence.** Four canonical runs confirm body, attribute, script, and URL. `/multi` returns two
 findings in one response. `tests/test_payloads.py` checks context matching and nonce stamping.
 
-**Rejected.** A generic payload list tried against every reflection. That is the behavior the brief
-calls out as the gap.
+**Rejected.** A generic payload list tried against every reflection. That treats a text node, a
+quoted attribute, and a JavaScript string as the same sink.
 
 **Rejected.** An LLM choosing payloads at run time. It would make the result harder to reproduce and
 add a network dependency to a safety path.
@@ -259,7 +259,7 @@ claiming a hard stop.
 parameter into HTML body, attribute, script, URL, textarea, JSON, and a two-point page. It also has
 `/encoded`, `/redirect`, `/redirect-missing`, `/loop`, `/external`, and `/meta`.
 
-**Why.** Every acceptance test must run from a fresh clone without a container, a database, or a
+**Why.** Every documented case must run from a fresh clone without a container, a database, or a
 third-party app. The routes make each context deterministic. The app is marked deliberately
 vulnerable in every response.
 
@@ -290,16 +290,16 @@ rather than hidden.
 
 | Feature | Why it was not built |
 |---|---|
-| Crawler/spider | The brief is one URL and one parameter; a crawler widens scope without authorization |
+| Crawler/spider | One URL and one parameter; a crawler widens scope without a new authorization decision |
 | Dashboard / web UI | The client is the agent; a UI adds a server and a session model |
 | Database / queue / workers | One run, one process, local files; a queue adds failure modes with no proof value |
-| Authenticated scanning | Cookies and sessions create a credential boundary the brief does not ask for |
-| WAF fuzzing / large payload lists | The brief asks for context-matched payloads, not a bypass competition |
-| Stored / blind XSS infrastructure | Needs a second identity and an external callback; out of scope |
+| Authenticated scanning | Cookies and sessions create a credential boundary this tool does not model |
+| WAF fuzzing / large payload lists | Context-matched payloads, not a bypass competition |
+| Stored / blind XSS infrastructure | Needs a second identity and an external callback |
 | External proof callback | Puts a request on a third-party host and makes proof depend on the network |
 | LLM payload selection | Adds an unreproducible step to the proof path |
-| DalFox / XSStrike wrapper | Reproduces the reflection gap the brief names |
-| HTTP/SSE transport | stdio is enough for an agent client and removes a listener |
+| DalFox / XSStrike wrapper | Reproduces a reflection-only result and skips the browser gate |
+| HTTP/SSE transport | stdio is enough for a local agent and removes a listener |
 | `context.route` for S5 | Measured failure: redirect hops bypassed it |
 | `.env` auto-loading | Hidden configuration is harder to audit; the environment is explicit |
 
@@ -315,6 +315,6 @@ rather than hidden.
 4. **The URL context needs a click.** It is marked, not hidden.
 5. **One payload per family.** A blocked payload does not prove the surface is safe; it proves this
    attempt did not execute.
-6. **The demo is `docs/demo.mp4` (2:58).** Codex drove the tools in a terminal. Narration is the
-   macOS Samantha voice, not a microphone. The public repository is up. The submission email is
-   still unsent.
+6. **Recordings.** `docs/demo.mp4` is 178.4 seconds. Codex drove the tools in a terminal.
+   `docs/demo-narrated.mp4` is the narrated cut (133.9 seconds). `docs/demo-opencode.mp4` is an
+   OpenCode session (133.8 seconds). Durations are `ffprobe` measurements at 1920×1080.

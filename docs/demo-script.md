@@ -4,8 +4,9 @@ The recording is the one deliverable that has to be made on a machine with a mic
 is the plan; the repository ships everything it calls.
 
 **Status:** recorded as [`docs/demo.mp4`](demo.mp4). `ffprobe` reports 178.433333 seconds.
-Narration is the macOS Samantha voice, named in the opening frame. The submission email is still
-unsent.
+Narration is the macOS Samantha voice, named in the opening frame. A shorter narrated cut is
+[`docs/demo-narrated.mp4`](demo-narrated.mp4) (133.9 s). An OpenCode session is
+[`docs/demo-opencode.mp4`](demo-opencode.mp4) (133.8 s).
 
 ---
 
@@ -230,5 +231,4 @@ Say:
   `docs/demo.mp4` measures 178.433333 seconds.
 - The negative case and the refusal are both in that cut.
 - The file is in the repository. The README links to the GitHub blob, which plays in a browser.
-- Put that link in the submission email. The email has not been sent.
 - Optional cleanup: `codex mcp remove xss-hunter`.

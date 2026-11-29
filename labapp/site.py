@@ -5,7 +5,7 @@ be an ordinary shop page instead of a labelled fixture. Every sink here is
 still a GET query parameter reflected into the HTML body, which is the
 documented contract; the sinks are simply buried inside normal markup. The
 canonical /body, /attribute, /script, /url, /encoded and /multi routes stay in
-``app.py`` for the acceptance fixtures and the demo.
+``app.py`` for the deterministic fixtures and the demo.
 
 Two pages are deliberately *not* reachable by a GET scan: /search only reflects
 on POST, and /suggest renders client-side. They are diagnostics, not sinks.
