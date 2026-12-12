@@ -72,6 +72,8 @@ def bound_scan(response: ScanResponse) -> ScanResponse:
                 finding.model_copy(
                     update={
                         "url": _trim(finding.url, MAX_URL),
+                        "injection_url": _trim(finding.injection_url, MAX_URL),
+                        "payload": _trim(finding.payload, MAX_PAYLOAD),
                         "signal_detail": _trim(finding.signal_detail, MAX_SIGNAL_DETAIL),
                         "evidence": _trim(finding.evidence, MAX_EVIDENCE),
                         "reproduce": _trim(finding.reproduce, MAX_REPRODUCE),

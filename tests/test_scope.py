@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from xss_hunter.logging_jsonl import JsonlLogger, ScopeGuard
 from xss_hunter.scope import (
     Scope,

@@ -13,6 +13,7 @@ reflection in the page source is not a signal.
 
 from __future__ import annotations
 
+import html
 from dataclasses import dataclass, field
 
 from playwright.sync_api import (
@@ -25,7 +26,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
-from .probe import with_parameter
+from .probe import request_location
 from .runctx import BUDGET_NEEDS, RunContext
 
 NAVIGATION_TIMEOUT_MS = 10_000
@@ -56,6 +57,7 @@ class Verification:
     screenshot: bytes = b""
     screenshot_error: str = ""
     browser: str = ""
+    status_code: int | None = None
     failure: BrowserFailure | None = None
 
     @property
@@ -139,6 +141,18 @@ _ANNOTATE = """
 """
 
 
+def _post_harness(action: str, parameter: str, value: str) -> str:
+    """A local page that submits one field. The payload is escaped here so it
+    cannot execute until the allowlisted target reflects it."""
+    return (
+        "<!doctype html><html><body>"
+        f'<form id="xsh" method="POST" action="{html.escape(action, quote=True)}">'
+        f'<input type="hidden" name="{html.escape(parameter, quote=True)}" '
+        f'value="{html.escape(value, quote=True)}">'
+        "</form></body></html>"
+    )
+
+
 def _truncate(text: str, limit: int = MAX_SIGNAL_TEXT) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "\u2026"
 
@@ -171,7 +185,7 @@ class BrowserSession:
         self._playwright = None
         self._replay_contexts: list[BrowserContext] = []
 
-    def __enter__(self) -> "BrowserSession":
+    def __enter__(self) -> BrowserSession:
         try:
             self._playwright = sync_playwright().start()
             self.browser = self._playwright.chromium.launch(
@@ -198,20 +212,20 @@ class BrowserSession:
             if context is not None:
                 try:
                     context.close()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                     pass
         self._replay_contexts.clear()
         self.context = None
         if self.browser is not None:
             try:
                 self.browser.close()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             self.browser = None
         if self._playwright is not None:
             try:
                 self._playwright.stop()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             self._playwright = None
 
@@ -220,12 +234,18 @@ class BrowserSession:
         return self.failure is None and self.browser is not None
 
     def baseline(
-        self, url: str, parameter: str, value: str, nonces: set[str]
+        self,
+        url: str,
+        parameter: str,
+        value: str,
+        nonces: set[str],
+        *,
+        method: str = "GET",
     ) -> Verification:
         """Load the page with a benign value and prove no nonce signal occurs."""
         if not self.ok or self.context is None:
             return Verification(failure=self.failure, browser=self.version)
-        target = with_parameter(url, parameter, value)
+        target = request_location(url, parameter, value, method)
         decision = self.run.check(target, "S3")
         if decision.refused:
             return Verification(
@@ -246,6 +266,9 @@ class BrowserSession:
             requires_interaction=False,
             activate_nonce=None,
             phase="baseline",
+            method=method,
+            parameter=parameter,
+            value=value,
         )
 
     def attempt(
@@ -255,11 +278,13 @@ class BrowserSession:
         payload: str,
         nonce: str,
         requires_interaction: bool,
+        *,
+        method: str = "GET",
     ) -> Verification:
         """Load the payload URL once and look for one nonce-bearing signal."""
         if not self.ok or self.context is None:
             return Verification(failure=self.failure, browser=self.version)
-        target = with_parameter(url, parameter, payload)
+        target = request_location(url, parameter, payload, method)
         decision = self.run.check(target, "S3")
         if decision.refused:
             return Verification(
@@ -281,6 +306,9 @@ class BrowserSession:
             requires_interaction=requires_interaction,
             activate_nonce=nonce,
             phase="first load",
+            method=method,
+            parameter=parameter,
+            value=payload,
         )
 
     def replay(
@@ -290,11 +318,13 @@ class BrowserSession:
         payload: str,
         nonce: str,
         requires_interaction: bool,
+        *,
+        method: str = "GET",
     ) -> Verification:
         """Repeat the payload in a brand-new context with no shared state."""
         if not self.ok or self.browser is None:
             return Verification(failure=self.failure, browser=self.version)
-        target = with_parameter(url, parameter, payload)
+        target = request_location(url, parameter, payload, method)
         decision = self.run.check(target, "S3")
         if decision.refused:
             return Verification(
@@ -331,11 +361,14 @@ class BrowserSession:
                 requires_interaction=requires_interaction,
                 activate_nonce=nonce,
                 phase="fresh-context replay",
+                method=method,
+                parameter=parameter,
+                value=payload,
             )
         finally:
             try:
                 context.close()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             if context in self._replay_contexts:
                 self._replay_contexts.remove(context)
@@ -352,7 +385,7 @@ class BrowserSession:
             state.dialogs.append(_truncate(dialog.message))
             try:
                 dialog.dismiss()
-            except Exception:  # noqa: BLE001 - the dialog may already be gone
+            except Exception:  # noqa: BLE001, S110 - the dialog may already be gone
                 pass
 
         def on_console(message) -> None:
@@ -382,7 +415,7 @@ class BrowserSession:
                             "errorReason": "BlockedByClient",
                         },
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                     pass
             else:
                 try:
@@ -390,7 +423,7 @@ class BrowserSession:
                         "Fetch.continueRequest", {"requestId": event["requestId"]}
                     )
                     self.run.http_requests += 1
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                     pass
 
         cdp.on("Fetch.requestPaused", on_request)
@@ -399,6 +432,37 @@ class BrowserSession:
             {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]},
         )
         return page, cdp, state
+
+    def _load(
+        self,
+        page: Page,
+        url: str,
+        timeout_ms: int,
+        *,
+        method: str,
+        parameter: str,
+        value: str,
+    ) -> int | None:
+        if method != "POST":
+            response = page.goto(url, wait_until="load", timeout=timeout_ms)
+            return response.status if response is not None else None
+        # The harness itself is not a network request. The submit is the POST,
+        # and the S5 fence sees that request before it leaves the browser.
+        # prototype.submit avoids an input named "submit" replacing the method.
+        page.set_content(
+            _post_harness(url, parameter, value),
+            wait_until="domcontentloaded",
+            timeout=timeout_ms,
+        )
+        nav_timeout_ms = min(
+            timeout_ms, max(1, int(self.run.remaining_seconds() * 1000))
+        )
+        with page.expect_navigation(wait_until="load", timeout=nav_timeout_ms) as navigation:
+            page.locator("#xsh").evaluate(
+                "form => HTMLFormElement.prototype.submit.call(form)"
+            )
+        response = navigation.value
+        return response.status if response is not None else None
 
     def _navigate(
         self,
@@ -409,6 +473,9 @@ class BrowserSession:
         requires_interaction: bool,
         activate_nonce: str | None,
         phase: str,
+        method: str = "GET",
+        parameter: str = "",
+        value: str = "",
     ) -> Verification:
         remaining_ms = int(self.run.remaining_seconds() * 1000)
         if remaining_ms <= 0:
@@ -424,9 +491,17 @@ class BrowserSession:
         page, cdp, state = self._new_page(context)
         failure: BrowserFailure | None = None
         activation = ""
+        nav_status: int | None = None
         try:
             try:
-                page.goto(url, wait_until="load", timeout=timeout_ms)
+                nav_status = self._load(
+                    page,
+                    url,
+                    timeout_ms,
+                    method=method,
+                    parameter=parameter,
+                    value=value,
+                )
             except PlaywrightTimeoutError:
                 failure = BrowserFailure(
                     code="TIMEOUT",
@@ -467,7 +542,7 @@ class BrowserSession:
             final_url = ""
             try:
                 final_url = page.url
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
 
             if failure is None:
@@ -484,7 +559,7 @@ class BrowserSession:
             signal = "none"
             detail = ""
             if failure is None:
-                signal, detail = self._signal(page, state, nonces)
+                signal, detail = self._signal(page, state, nonces, http_status=nav_status)
 
             verification = Verification(
                 executed=signal != "none",
@@ -495,6 +570,7 @@ class BrowserSession:
                 consoles=list(state.consoles),
                 activation=activation,
                 browser=f"chromium/{self.version}",
+                status_code=nav_status,
                 failure=failure,
             )
 
@@ -506,11 +582,11 @@ class BrowserSession:
         finally:
             try:
                 cdp.send("Fetch.disable")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             try:
                 page.close()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
 
     def _activate(self, page: Page, nonce: str) -> tuple[bool, str]:
@@ -539,7 +615,12 @@ class BrowserSession:
             return False, f"activation failed: {_error_name(exc)}"
 
     def _signal(
-        self, page: Page, state: _PageState, nonces: list[str]
+        self,
+        page: Page,
+        state: _PageState,
+        nonces: list[str],
+        *,
+        http_status: int | None = None,
     ) -> tuple[str, str]:
         for message in state.dialogs:
             if any(nonce in message for nonce in nonces):
@@ -553,9 +634,14 @@ class BrowserSession:
             dom = ""
         if dom:
             return "dom", f"DOM signal: {dom}"
+        status_note = (
+            f"HTTP {http_status}, "
+            if http_status is not None and http_status >= 400
+            else ""
+        )
         return (
             "none",
-            f"no signal contained the nonce (dialogs={len(state.dialogs)}, "
+            f"no signal contained the nonce ({status_note}dialogs={len(state.dialogs)}, "
             f"console={len(state.consoles)})",
         )
 
