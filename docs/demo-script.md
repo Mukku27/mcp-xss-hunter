@@ -3,9 +3,18 @@
 The recording is the one deliverable that has to be made on a machine with a microphone. This script
 is the plan; the repository ships everything it calls.
 
-**Status:** recorded as [`docs/demo.mp4`](demo.mp4). `ffprobe` reports 178.433333 seconds.
-Narration is the macOS Samantha voice, named in the opening frame. The submission email is still
-unsent.
+**Status:** three recordings ship in this directory. This script is the storyboard for
+[`demo.mp4`](demo.mp4). `ffprobe` `format.duration` for that file is 178.433333 seconds.
+Narration is the macOS Samantha voice, named in the opening frame.
+
+| File | Duration | Session |
+|---|---|---|
+| [`demo.mp4`](demo.mp4) | 178.433333 s | Codex, this storyboard |
+| [`demo-narrated.mp4`](demo-narrated.mp4) | 133.866667 s | Shorter narrated cut of a Codex session |
+| [`demo-opencode.mp4`](demo-opencode.mp4) | 133.862993 s | OpenCode on a Linux desktop |
+
+Durations were re-measured on 12 December 2026. What the later two show, from sampled frames, is
+in the README.
 
 ---
 

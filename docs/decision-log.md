@@ -315,6 +315,31 @@ rather than hidden.
 4. **The URL context needs a click.** It is marked, not hidden.
 5. **One payload per family.** A blocked payload does not prove the surface is safe; it proves this
    attempt did not execute.
-6. **The demo is `docs/demo.mp4` (2:58).** Codex drove the tools in a terminal. Narration is the
-   macOS Samantha voice, not a microphone. The public repository is up. The submission email is
-   still unsent.
+6. **The demo at the time of this entry was `docs/demo.mp4` (2:58).** Codex drove the tools in a
+   terminal. Narration is the macOS Samantha voice, not a microphone. Later recordings and the
+   public documentation layout are D19. The submission email was never stored in this repository.
+
+---
+
+## D19. The public docs are a product surface — 2026-12-12
+
+**Choice.** The README is the front door: what the server does, how to run it, what was measured.
+`SECURITY.md` is the use policy and the threat model. `docs/architecture.md` is the code
+walkthrough. `docs/tools.md` is the MCP contract. `docs/traceability.md` holds the requirement
+matrix that used to sit at the bottom of the README. `CONTRIBUTING.md` and `CHANGELOG.md` sit at
+the root. `docs/README.md` is the index.
+
+**Why.** A reviewer opening the repository needs the safety boundary and the pipeline without
+reading the hiring contract first. `assignment.md` and `context/` stay as the contract. They are
+not the operator guide.
+
+**Evidence.** `uv run pytest -q` on this date collected 122 tests and exited 0 (Python 3.12.16,
+Chromium 156.0.8078.4). `ffprobe` `format.duration` was re-measured:
+`docs/demo.mp4` 178.433333 s, `docs/demo-narrated.mp4` 133.866667 s, `docs/demo-opencode.mp4`
+133.862993 s. Sampled frames of the narrated cut and the OpenCode desktop recording show a
+confirmed lab finding, a held reflection, and an S1 refusal. Those frame notes are in the README
+and in `docs/validation.md` §7. Run ids that appear only inside the later two videos were not
+transcribed.
+
+**Left unchanged.** No scanner behavior changed in this pass. The measured Inspector run ids in
+the README are still the November sample-evidence runs.

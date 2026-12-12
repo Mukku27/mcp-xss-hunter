@@ -87,3 +87,5 @@ founder's words win.
 | Concrete schema / evidence layout | `context/03-build-implications.md` |
 | Voice / demo script / email | `context/04-voice-and-demo.md` |
 | Quotes and unknowns | `context/05-sources-and-unknowns.md` |
+| Public operator docs | `README.md`, `SECURITY.md`, `docs/README.md` |
+| Pipeline and tool contract | `docs/architecture.md`, `docs/tools.md` |

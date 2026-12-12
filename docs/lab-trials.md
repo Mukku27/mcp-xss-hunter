@@ -96,8 +96,8 @@ one URL and one GET parameter and classifies what the HTTP response contains; a 
 to the server, and a JSON API that applies a filter does not echo the term. The marker therefore
 never appears in a response body, and the documented outcome for that is `param_not_reflected`.
 
-That is the same limit README §9 already states in one line ("DOM-only sinks, for example Juice
-Shop's search, are out of scope"). Running it turned a documented limitation into a measured one:
+That is the same limit the README limitations section states ("DOM-only sinks, including
+Juice Shop's search, and stored XSS are out of scope"). Running it turned a documented limitation into a measured one:
 zero requests left localhost, no payload was sent, and the tool named the reason instead of
 returning an empty success.
 
@@ -127,10 +127,9 @@ to the login form, so the response body never contains the marker. The tool made
 zero payloads, and said `param_not_reflected` — the same honest answer as Juice Shop, for a different
 reason (auth wall rather than client-side rendering).
 
-DVWA's own reflected page would very likely confirm if a session were supplied. That is deliberately
-not done: README §9 and founder §9 both put authenticated scanning out of scope, and adding a cookie
-jar to satisfy one lab would change the safety surface for every target. The row records the limit
-rather than papering over it.
+A session was not supplied, so the reflected page behind the login form was not tested. README
+limitations and founder §9 both put authenticated scanning out of scope, and adding a cookie jar
+to satisfy one lab would change the safety surface for every target. The row records the limit.
 
 Container stopped after the row was recorded.
 

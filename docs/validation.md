@@ -262,3 +262,30 @@ Observed: `178.433333` seconds, 1920×1080, H.264 video and AAC audio.
 | Held | `r-20261105T063248Z-a1d7`, 0 confirmed, 1 held, `payload_did_not_execute` |
 | Refused | `r-20261105T063337Z-073e`, `OUT_OF_SCOPE` at S1, JSONL `refuse` for `127.0.0.1:59999` |
 | Close | CDP tradeoff, reflected-only limitation, repository URL |
+
+The suite size in §4 is the count at commit `f34e106`. On 12 December 2026 the tree collected 122
+tests and `uv run pytest -q` exited 0 (Python 3.12.16, Chromium 156.0.8078.4). The three extra
+tests are the storefront cases added on 9 November.
+
+---
+
+## 7. Later recordings
+
+`ffprobe` `format.duration`, re-measured 12 December 2026:
+
+| File | Duration | Resolution |
+|---|---|---|
+| `docs/demo-narrated.mp4` | 133.866667 s | 1920×1080 |
+| `docs/demo-opencode.mp4` | 133.862993 s | 1920×1080 |
+
+`demo-narrated.mp4` is a shorter cut. Its title card names a Codex session and the macOS Samantha
+voice. Sampled frames show the allowlist, a confirmed lab finding, an S1 refusal of
+`127.0.0.1:59999` with a JSONL line, and a closing card that also names the held `/encoded` run.
+
+`demo-opencode.mp4` is a Linux desktop recording. Sampled frames show `opencode mcp list` with
+`xss-hunter` connected via `uv run python -m xss_hunter`, a confirmed `html_body/html_text`
+finding with replay verified, a held result (`payload_did_not_execute`), and a refusal of
+`127.0.0.1:59999` at S1. The on-screen model matches `opencode.jsonc`
+(`opencode/deepseek-v4.1-flash-free`). The protocol revision in §1–§3 was not re-measured from
+this session. Frame samples are not a transcript; run ids that appear only inside these two files
+are not copied here.

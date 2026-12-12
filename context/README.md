@@ -1,5 +1,9 @@
 # Context Pack — BountyKai Build Task
 
+The operator documentation is the repository [README](../README.md), [SECURITY.md](../SECURITY.md),
+and the index in [docs/README.md](../docs/README.md). This folder is the original build contract.
+It is not the user guide.
+
 > This folder exists so an agent builds **the right product**, not just a working MCP server.
 > The assignment says *what* to build. This pack explains *how BountyKai thinks*, so the result
 > feels native to the company instead of generic.
