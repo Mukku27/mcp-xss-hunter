@@ -263,3 +263,6 @@ Observed for that cut: `178.433333` seconds, 1920×1080, H.264 video and AAC aud
 | Held | `r-20261105T063248Z-a1d7`, 0 confirmed, 1 held, `payload_did_not_execute` |
 | Refused | `r-20261105T063337Z-073e`, `OUT_OF_SCOPE` at S1, JSONL `refuse` for `127.0.0.1:59999` |
 | Close | CDP tradeoff, reflected-only limitation, repository URL |
+
+The suite size in §4 is the count at commit `f34e106`. The current suite size is the number in
+the README.
