@@ -15,14 +15,24 @@ the same `scan()` function and prints the same JSON; with no arguments it serves
 existing client configuration does not change. Expected failures stay inside
 the structured result (`is_error` stays false) so the agent can read `code` and `needs`.
 
-`scan_xss` is annotated as not read-only, not idempotent, not destructive, and not open-world.
-It writes a local evidence tree and sends requests only to allowlisted hosts. `get_evidence` and
-`list_scope` are read-only and idempotent.
+`scan_xss` is annotated as not read-only, not idempotent, and not open-world.
+`destructive_hint` is true because `method="POST"` sends a non-safe request that can change
+state on the target. It writes a local evidence tree and sends requests only to allowlisted hosts.
+`get_evidence` and `list_scope` are read-only and idempotent.
+
+The `xss-hunter` command exits 0 for a completed, refused, held, or blocked scan. It exits 1
+for invalid input, a broken allowlist, missing or tampered evidence, and an internal error.
+Argparse usage errors exit 2. `serve` and `stdio` are parsed before the server starts, so
+`xss-hunter serve --help` prints usage.
 
 `xss-hunter://scope` returns the allowlist as JSON. `xss-hunter://findings/{finding_id}` returns
-one integrity-checked record, or a not-found error. The `review_parameter` prompt tells the agent
-to read scope first and to treat only `confirmed` as a finding. Prompt arguments are flattened to
-a single line before they are echoed, so a newline in a URL cannot insert a new instruction.
+one integrity-checked record. A missing or malformed id is `ResourceNotFoundError` (JSON-RPC
+`-32602`). A record whose hash does not match (`EVIDENCE_TAMPERED`) or that cannot be parsed
+(`EVIDENCE_UNREADABLE`) is `ResourceError` (JSON-RPC `-32603`). The `review_parameter` prompt
+tells the agent to read scope first and to treat only `confirmed` as a finding. It validates
+`url` with `normalize_url`, `parameter` with `PARAMETER_RE`, and `method` as `GET` or `POST`,
+and rejects invalid arguments with JSON-RPC `-32602`. Validated values are JSON inside
+`<target_input>` delimiters and are framed as untrusted data.
 
 ## Pipeline
 
@@ -122,9 +132,10 @@ cannot create a finding, because the browser is the arbiter.
 
 `payloads.py` keeps one reviewed payload per family: an image handler for HTML text, breakouts for
 textarea, title, and style, quote-matched attribute breakouts, a `</script>` breakout for script
-and JSON, and a `javascript:` URL that the verifier clicks. Each payload's only effect is a local
-dialog or DOM node containing the nonce. None of them read cookies, call another host, or write
-storage.
+and JSON, and a `javascript:` URL that the verifier clicks. Each catalogue payload's only
+effect is a local dialog containing the nonce. The verifier also accepts a console line or a
+DOM node that carries the nonce, but the shipped payloads are dialog-only. None of them read
+cookies, call another host, or write storage.
 
 URL-context findings set `requires_interaction: true`. A `javascript:` URL does not run on load,
 and the tool does not pretend that it does.
@@ -136,7 +147,17 @@ context with no shared storage and closes it afterwards. Service workers are blo
 is Playwright's temporary profile.
 
 A signal is a dialog message, a console line, or a DOM element whose id or leaf text equals the
-nonce. The page source containing the payload is not a signal.
+nonce. The page source containing the payload is not a signal. When the page returns HTTP 400
+or higher and no nonce signal appears, the signal detail includes that status.
+
+POST verification loads a local harness and submits one field with
+`HTMLFormElement.prototype.submit.call(form)`, so an input named `submit` cannot replace the
+form's submit method. Chromium's CDP `Fetch.requestPaused` reports the submitted `http` or
+`https` request. `about:` and `data:` URLs are not paused by that event, and the fence does
+not special-case them: every paused URL is checked at S5. The harness document is
+`about:blank`, so the browser sends `Origin: null` and `Sec-Fetch-Site: cross-site`. A target
+that rejects a null origin can return 403 to the browser while the probe, which sends no
+`Origin` header, still sees a reflection. That run is held. The tool does not spoof `Origin`.
 
 Screenshots are taken after the signal and then annotated with a banner. The banner labels the
 file. The proof is the signal text stored in `finding.json`.

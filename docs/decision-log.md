@@ -7,7 +7,7 @@ Dates are the build dates. The behavior these entries describe is the behavior t
 
 ## D1. Python, three runtime dependencies
 
-**Choice.** Python 3.11–3.13, `mcp`, `httpx`, `playwright`. `pytest` is the only dev dependency.
+**Choice.** Python 3.11–3.13, `mcp`, `httpx`, `playwright`. Dev tools are `pytest` and `ruff`.
 The HTML tokenizer, TOML reader, HTTP lab server, hashing, and JSON handling come from the standard
 library.
 
@@ -315,9 +315,9 @@ rather than hidden.
 4. **The URL context needs a click.** It is marked, not hidden.
 5. **One payload per family.** A blocked payload does not prove the surface is safe; it proves this
    attempt did not execute.
-6. **Recordings.** `docs/demo.mp4` is 178.4 seconds. Codex drove the tools in a terminal.
-   `docs/demo-narrated.mp4` is the narrated cut (133.9 seconds). `docs/demo-opencode.mp4` is an
-   OpenCode session (133.8 seconds). Durations are `ffprobe` measurements at 1920×1080.
+6. **Recordings.** Session recordings are published as GitHub Release assets, not as files in
+   the repository:
+   <https://github.com/Mukku27/mcp-xss-hunter/releases>. The storyboard is `docs/demo-script.md`.
 
 ---
 
@@ -326,9 +326,14 @@ rather than hidden.
 **Choice.** `method` is `GET` or `POST`. GET puts the marker in the query string. POST sends one
 `application/x-www-form-urlencoded` field and removes that parameter from the query so the marker
 is not also in the URL. A 302/303 becomes GET with no body. A 307/308 keeps the POST body. The
-browser submits a local harness form whose action is the allowlisted URL. `about:` and `data:`
-documents are continued by the S5 fence because they do not leave the browser; every http(s)
-request is still checked.
+browser submits a local harness form whose action is the allowlisted URL.
+`HTMLFormElement.prototype.submit.call(form)` is the submit call, so an input named `submit`
+cannot clobber `form.submit`. Chromium's CDP `Fetch.requestPaused` fires for the submitted
+`http` or `https` POST and does not report `about:` or `data:` documents, so S5 has no scheme
+exception: every paused URL is checked. The harness is an `about:blank` document, and the
+browser therefore sends `Origin: null` and `Sec-Fetch-Site: cross-site`. A target that rejects
+that origin can answer 403 during verification after the probe saw a reflection. The tool
+records the HTTP status and holds the attempt. It does not spoof `Origin`.
 
 **Why.** Reflected XSS often lives on a form POST, and a GET-only probe reports that sink as
 "not reflected". The proof rule does not change: two nonce signals, fresh context, hashed

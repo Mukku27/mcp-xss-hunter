@@ -24,13 +24,16 @@ Observed: three tools, each with a JSON input schema and an output schema genera
 type.
 
 ```text
-scan_xss     required: url, parameter     optional: context_override
+scan_xss     required: url, parameter     optional: context_override, method
 get_evidence required: finding_id
 list_scope   required: none
 ```
 
-`scan_xss` advertises `url` maxLength 2048, `parameter` maxLength 128, and the four-value
-`context_override` enum. `get_evidence` advertises `finding_id` maxLength 64.
+`scan_xss` advertises `url` maxLength 2048, `parameter` maxLength 128, the four-value
+`context_override` enum, and `method` as `GET` or `POST` (default `GET`). `get_evidence`
+advertises `finding_id` maxLength 64. The operator CLI (`xss-hunter scan`, `scope`, `evidence`)
+is covered by `tests/test_cli.py`. Resources, the review prompt, a POST confirmation, and the
+evidence error codes are covered by `tests/test_server_stdio.py`.
 
 ### Confirmed run
 
@@ -248,14 +251,11 @@ not authenticate. Re-testing with a fresh login is a reasonable follow-up before
 
 ## 6. Demo recording
 
-`docs/demo.mp4` was assembled from terminal recordings of the commands in `docs/demo-script.md`.
-Codex made the tool calls. The narration track is macOS Samantha.
+The session was assembled from terminal recordings of the commands in `docs/demo-script.md`.
+Codex made the tool calls. The video is a GitHub Release asset, not a file in this repository:
+<https://github.com/Mukku27/mcp-xss-hunter/releases>.
 
-```bash
-ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 docs/demo.mp4
-```
-
-Observed: `178.433333` seconds, 1920×1080, H.264 video and AAC audio.
+Observed for that cut: `178.433333` seconds, 1920×1080, H.264 video and AAC audio.
 
 | Beat | What is on screen |
 |---|---|

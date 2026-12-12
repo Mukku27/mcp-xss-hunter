@@ -32,16 +32,16 @@ A copy of the evidence bundles is in [`docs/sample-evidence/`](docs/sample-evide
 
 An MCP server with three tools over stdio:
 
-- `scan_xss(url, parameter)` — test one parameter on one authorized URL.
+- `scan_xss(url, parameter, method="GET")` — test one parameter on one authorized URL.
 - `get_evidence(finding_id)` — return the stored bundle for a confirmed finding.
 - `list_scope()` — return the hosts this server may test.
 
 The same allowlist is also the `xss-hunter://scope` resource. A confirmed finding can be read
 as `xss-hunter://findings/{finding_id}` without inlining screenshots. The `review_parameter`
 prompt tells an agent to check scope first and to treat only `confirmed` entries as findings.
-`scan_xss` is annotated as not read-only and not open-world. `list_scope` and `get_evidence`
-are read-only and idempotent. None of the tools are marked destructive: the payload catalogue
-opens a local dialog, it does not modify the target application.
+`scan_xss` is annotated as not read-only and not open-world. `destructive_hint` is true because
+`method="POST"` can change state on the target. `list_scope` and `get_evidence` are read-only
+and idempotent. The payload catalogue opens a local dialog.
 
 The server is not a crawler, a dashboard, or a fuzzing platform. Scope is one URL and one parameter.
 The output is three separate arrays so an agent can tell a finding from a held attempt from a blocked
@@ -122,8 +122,10 @@ uv run xss-hunter scan --url http://127.0.0.1:5117/form --parameter q --method P
 uv run xss-hunter evidence f-70a19cebb2d3
 ```
 
-`scan` exits 0 when it produced a result, including a refusal or a hold. Usage errors exit 2.
-A refusal still sends no request.
+`scan` exits 0 for a completed, refused, held, or blocked run. It exits 1 when the input is
+invalid, the allowlist cannot be loaded, evidence is missing or tampered, or the process hits
+an internal error. Usage errors exit 2. A refusal still sends no request. `serve --help` prints
+usage and does not attach the stdio server.
 
 The MCP server is normally started by the client over stdio. To smoke-test it with the Inspector CLI:
 
@@ -202,8 +204,8 @@ itself is a standard stdio server, so the shape is included for copy-paste use.
 - **Codex CLI 0.166.0**: a model session that called `list_scope`, then `scan_xss`, then
   `get_evidence`, and reported the returned finding. The transcript notes are in
   [`docs/validation.md`](docs/validation.md).
-- **OpenCode**: a terminal session recorded in [`docs/demo-opencode.mp4`](docs/demo-opencode.mp4),
-  using the config in `opencode.jsonc`.
+- **OpenCode**: a terminal session using the config in `opencode.jsonc`. The recording is a
+  GitHub Release asset: <https://github.com/Mukku27/mcp-xss-hunter/releases>.
 - **Official MCP Python SDK client** in `tests/test_server_stdio.py`.
 
 The server negotiated MCP protocol revision `2025-11-25` with the Inspector CLI, Codex CLI, and the
@@ -212,7 +214,7 @@ client. Those callers were the ones exercised.
 
 ## Tools
 
-### `scan_xss(url, parameter, context_override=None)`
+### `scan_xss(url, parameter, context_override=None, method="GET")`
 
 Test one parameter on one authorized URL. Probes the reflection, classifies the injection context,
 sends a payload built for that context, verifies execution in headless Chromium, and replays in a
@@ -279,7 +281,10 @@ important list first and `truncated` is set. `totals` always reports the real co
 
 | Code / reason | Where | Meaning |
 |---|---|---|
-| `INVALID_INPUT` | any tool | Bad URL, parameter, context override, or finding id |
+| `INVALID_INPUT` | any tool | Bad URL, parameter, method, context override, or finding id |
+| `NOT_FOUND` | `get_evidence` | No bundle exists for that finding id |
+| `EVIDENCE_TAMPERED` | `get_evidence` | `finding.json` hash does not match its contents |
+| `EVIDENCE_UNREADABLE` | `get_evidence` | The bundle could not be parsed |
 | `OUT_OF_SCOPE` | S0–S5 | Scope refused at the named checkpoint |
 | `SCOPE_CONFIG_INVALID` | `list_scope` | Allowlist could not be loaded; every target is refused |
 | `TARGET_UNREACHABLE` | probe/browser | Connection failed or body exceeded 2 MB |
@@ -418,20 +423,19 @@ pages, then on local Juice Shop and local DVWA.
   A zero-click claim would be false.
 - **One payload per context family.** A target that blocks the chosen payload may still be
   injectable with a different one. That attempt was not made.
+- **POST verification uses a null origin.** The browser submits from an `about:blank` harness, so
+  the request carries `Origin: null` and `Sec-Fetch-Site: cross-site`. The probe does not send
+  `Origin`. A target that rejects a null origin can reflect for the probe and return 403 to the
+  browser; that run is held, with the HTTP status in the signal detail. The tool does not spoof
+  `Origin`.
 - **No continuity.** Finding IDs are stable across runs for the same host, path, parameter, context,
   and payload family, but the tool does not diff runs or schedule retests.
 
 ## Recordings
 
-| File | Duration | What it shows |
-|---|---|---|
-| [`docs/demo.mp4`](docs/demo.mp4) | 178.4 s, 1920×1080 | Codex in a terminal: `list_scope`, a confirmed `/body` finding, the `/encoded` hold, and an S1 refusal |
-| [`docs/demo-narrated.mp4`](docs/demo-narrated.mp4) | 133.9 s, 1920×1080 | Narrated cut of the same session shape |
-| [`docs/demo-opencode.mp4`](docs/demo-opencode.mp4) | 133.8 s, 1920×1080 | OpenCode driving the server from `opencode.jsonc` |
-
-Durations are `ffprobe` format durations. The storyboard for the Codex recording is
-[`docs/demo-script.md`](docs/demo-script.md). On the public repository the first file plays at
-<https://github.com/Mukku27/mcp-xss-hunter/blob/main/docs/demo.mp4>.
+Session recordings are published as GitHub Release assets:
+<https://github.com/Mukku27/mcp-xss-hunter/releases>. The storyboard is
+[`docs/demo-script.md`](docs/demo-script.md). The repository does not store the video files.
 
 The Codex cut shows:
 
@@ -509,7 +513,7 @@ uv run ruff check .
 uv run pytest -q
 ```
 
-GitHub Actions runs both on Python 3.12 with Chromium. The suite is 132 tests.
+GitHub Actions runs both on Python 3.11, 3.12, and 3.13 with Chromium. The suite is 155 tests.
 
 | Suite | What it proves |
 |---|---|
@@ -523,8 +527,8 @@ GitHub Actions runs both on Python 3.12 with Chromium. The suite is 132 tests.
 | `tests/test_evidence.py` | Evidence tree, hash integrity, tamper refusal |
 | `tests/test_server_stdio.py` | A real MCP Python SDK client over stdio: tools, resources, the review prompt, refusal, invalid input |
 | `tests/test_scan_contexts.py` | Full browser pipeline for attribute and script contexts |
-| `tests/test_cli.py` | Operator commands: scope, refusal with zero requests, a confirmed lab scan, evidence lookup |
-| `tests/test_post.py` | Form POST confirm, encoded POST hold, GET-on-POST-sink hold, 302 body drop, 307 body keep |
+| `tests/test_cli.py` | Operator commands, exit codes, glob evidence rejection, tamper, broken allowlist, POST confirm |
+| `tests/test_post.py` | Form POST confirm, encoded hold, DOM-clobber `submit`, S2 redirects, S5 image, 307 evidence, non-body contexts, null-origin 403 |
 
 The test suite uses a local canary HTTP server for the scope tests. No test targets a public host.
 

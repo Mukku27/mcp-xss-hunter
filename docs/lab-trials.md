@@ -21,7 +21,7 @@ Tri-state is `confirmed` (a browser executed the payload and replay re-executed 
 (the payload was sent and did not execute, or the parameter never reflected), or
 `could_not_proceed` (a stage refused or failed, with `needs` naming the missing input).
 
-## Phase 1 — the professional own site
+## Bundled storefront
 
 `labapp/site.py` renders an ordinary storefront: home, catalog, product detail, support, share,
 reviews, search, suggestions. The header, footer and stylesheet are shared, the copy reads like a

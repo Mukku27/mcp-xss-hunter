@@ -3,8 +3,9 @@
 ## Setup
 
 ```bash
-uv sync
+uv sync --all-groups
 uv run playwright install chromium
+uv run ruff check .
 uv run pytest -q
 ```
 
