@@ -9,7 +9,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-
 from xss_hunter.logging_jsonl import JsonlLogger
 from xss_hunter.probe import probe
 from xss_hunter.runctx import RunContext

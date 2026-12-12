@@ -132,7 +132,7 @@ def layout(title: str, body: str, active: str = "") -> bytes:
         '<a href="/support">Support</a>'
         "<p>Verity Home · 14 Alder Lane, Bristol · Mon–Fri 9–5</p>"
         "</div></footer>\n</body>\n</html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _cards(items: tuple[dict, ...], query: str = "") -> str:

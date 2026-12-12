@@ -224,7 +224,7 @@ def scan(
     outcome = probe(decision.url, parameter, marker, run, method=method)
     if not outcome.ok:
         failure = outcome.failure
-        assert failure is not None
+        assert failure is not None  # noqa: S101 - ok is false only when failure is set
         return _blocked(
             run,
             base,
@@ -314,7 +314,7 @@ def scan(
     with BrowserSession(run) as browser:
         if not browser.ok:
             failure = browser.failure
-            assert failure is not None
+            assert failure is not None  # noqa: S101 - ok is false only when failure is set
             return _blocked(
                 run,
                 base,
@@ -335,7 +335,7 @@ def scan(
         )
         if not baseline.ok:
             failure = baseline.failure
-            assert failure is not None
+            assert failure is not None  # noqa: S101 - ok is false only when failure is set
             return _blocked(
                 run,
                 base,
@@ -488,7 +488,7 @@ def scan(
             )
             if not replay.ok:
                 failure = replay.failure
-                assert failure is not None
+                assert failure is not None  # noqa: S101 - ok is false only when failure is set
                 if failure.code == "OUT_OF_SCOPE":
                     return _blocked(
                         run,

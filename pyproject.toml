@@ -51,8 +51,15 @@ target-version = "py311"
 src = ["xss_hunter", "labapp", "tests", "scripts"]
 
 [tool.ruff.lint]
-# F: pyflakes. I: import order. B: bugbear, excluding opinionated style.
-select = ["F", "I", "B"]
+# F: pyflakes, I: import order, B: bugbear, E: pycodestyle errors,
+# UP: pyupgrade, S: flake8-bandit security checks.
+select = ["F", "I", "B", "E", "UP", "S"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S108", "S310"]
+"labapp/*" = ["S104", "S308"]
+"scripts/*" = ["S108", "S310"]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true

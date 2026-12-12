@@ -185,7 +185,7 @@ class BrowserSession:
         self._playwright = None
         self._replay_contexts: list[BrowserContext] = []
 
-    def __enter__(self) -> "BrowserSession":
+    def __enter__(self) -> BrowserSession:
         try:
             self._playwright = sync_playwright().start()
             self.browser = self._playwright.chromium.launch(
@@ -212,20 +212,20 @@ class BrowserSession:
             if context is not None:
                 try:
                     context.close()
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                     pass
         self._replay_contexts.clear()
         self.context = None
         if self.browser is not None:
             try:
                 self.browser.close()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             self.browser = None
         if self._playwright is not None:
             try:
                 self._playwright.stop()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             self._playwright = None
 
@@ -368,7 +368,7 @@ class BrowserSession:
         finally:
             try:
                 context.close()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             if context in self._replay_contexts:
                 self._replay_contexts.remove(context)
@@ -385,7 +385,7 @@ class BrowserSession:
             state.dialogs.append(_truncate(dialog.message))
             try:
                 dialog.dismiss()
-            except Exception:  # noqa: BLE001 - the dialog may already be gone
+            except Exception:  # noqa: BLE001, S110 - the dialog may already be gone
                 pass
 
         def on_console(message) -> None:
@@ -415,7 +415,7 @@ class BrowserSession:
                             "errorReason": "BlockedByClient",
                         },
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                     pass
             else:
                 try:
@@ -423,7 +423,7 @@ class BrowserSession:
                         "Fetch.continueRequest", {"requestId": event["requestId"]}
                     )
                     self.run.http_requests += 1
-                except Exception:  # noqa: BLE001
+                except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                     pass
 
         cdp.on("Fetch.requestPaused", on_request)
@@ -542,7 +542,7 @@ class BrowserSession:
             final_url = ""
             try:
                 final_url = page.url
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
 
             if failure is None:
@@ -582,11 +582,11 @@ class BrowserSession:
         finally:
             try:
                 cdp.send("Fetch.disable")
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
             try:
                 page.close()
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001, S110 - cleanup must not replace the scan result
                 pass
 
     def _activate(self, page: Page, nonce: str) -> tuple[bool, str]:

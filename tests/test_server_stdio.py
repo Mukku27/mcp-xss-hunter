@@ -12,7 +12,6 @@ from pathlib import Path
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import MCPError
-
 from xss_hunter.evidence import write_finding
 from xss_hunter.logging_jsonl import JsonlLogger
 from xss_hunter.models import Finding, ReplayProof

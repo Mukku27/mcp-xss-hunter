@@ -42,7 +42,7 @@ def _page(title: str, body: str) -> bytes:
     return (
         "<!doctype html><html><head><meta charset=\"utf-8\">"
         f"<title>{title}</title></head><body>{BANNER}{body}</body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 class LabHandler(BaseHTTPRequestHandler):
