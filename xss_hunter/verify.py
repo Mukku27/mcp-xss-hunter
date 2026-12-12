@@ -57,6 +57,7 @@ class Verification:
     screenshot: bytes = b""
     screenshot_error: str = ""
     browser: str = ""
+    status_code: int | None = None
     failure: BrowserFailure | None = None
 
     @property
@@ -403,17 +404,6 @@ class BrowserSession:
 
         def on_request(event) -> None:
             request_url = event["request"]["url"]
-            # about: and data: never leave the browser. Continuing them lets the
-            # POST harness submit from a local document. Any later http request
-            # still stops here.
-            if request_url.startswith(("about:", "data:")):
-                try:
-                    cdp.send(
-                        "Fetch.continueRequest", {"requestId": event["requestId"]}
-                    )
-                except Exception:  # noqa: BLE001
-                    pass
-                return
             decision = self.run.check(request_url, "S5", log_allow=False)
             if decision.refused:
                 state.blocked.append(_truncate(request_url, 300))
@@ -452,19 +442,27 @@ class BrowserSession:
         method: str,
         parameter: str,
         value: str,
-    ) -> None:
+    ) -> int | None:
         if method != "POST":
-            page.goto(url, wait_until="load", timeout=timeout_ms)
-            return
+            response = page.goto(url, wait_until="load", timeout=timeout_ms)
+            return response.status if response is not None else None
         # The harness itself is not a network request. The submit is the POST,
         # and the S5 fence sees that request before it leaves the browser.
+        # prototype.submit avoids an input named "submit" replacing the method.
         page.set_content(
             _post_harness(url, parameter, value),
             wait_until="domcontentloaded",
             timeout=timeout_ms,
         )
-        with page.expect_navigation(wait_until="load", timeout=timeout_ms):
-            page.locator("#xsh").evaluate("form => form.submit()")
+        nav_timeout_ms = min(
+            timeout_ms, max(1, int(self.run.remaining_seconds() * 1000))
+        )
+        with page.expect_navigation(wait_until="load", timeout=nav_timeout_ms) as navigation:
+            page.locator("#xsh").evaluate(
+                "form => HTMLFormElement.prototype.submit.call(form)"
+            )
+        response = navigation.value
+        return response.status if response is not None else None
 
     def _navigate(
         self,
@@ -493,9 +491,10 @@ class BrowserSession:
         page, cdp, state = self._new_page(context)
         failure: BrowserFailure | None = None
         activation = ""
+        nav_status: int | None = None
         try:
             try:
-                self._load(
+                nav_status = self._load(
                     page,
                     url,
                     timeout_ms,
@@ -560,7 +559,7 @@ class BrowserSession:
             signal = "none"
             detail = ""
             if failure is None:
-                signal, detail = self._signal(page, state, nonces)
+                signal, detail = self._signal(page, state, nonces, http_status=nav_status)
 
             verification = Verification(
                 executed=signal != "none",
@@ -571,6 +570,7 @@ class BrowserSession:
                 consoles=list(state.consoles),
                 activation=activation,
                 browser=f"chromium/{self.version}",
+                status_code=nav_status,
                 failure=failure,
             )
 
@@ -615,7 +615,12 @@ class BrowserSession:
             return False, f"activation failed: {_error_name(exc)}"
 
     def _signal(
-        self, page: Page, state: _PageState, nonces: list[str]
+        self,
+        page: Page,
+        state: _PageState,
+        nonces: list[str],
+        *,
+        http_status: int | None = None,
     ) -> tuple[str, str]:
         for message in state.dialogs:
             if any(nonce in message for nonce in nonces):
@@ -629,9 +634,14 @@ class BrowserSession:
             dom = ""
         if dom:
             return "dom", f"DOM signal: {dom}"
+        status_note = (
+            f"HTTP {http_status}, "
+            if http_status is not None and http_status >= 400
+            else ""
+        )
         return (
             "none",
-            f"no signal contained the nonce (dialogs={len(state.dialogs)}, "
+            f"no signal contained the nonce ({status_note}dialogs={len(state.dialogs)}, "
             f"console={len(state.consoles)})",
         )
 

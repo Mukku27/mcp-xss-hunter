@@ -192,7 +192,13 @@ def scan(
             method,
         )
 
-    logger.log(event="scan_start", run_id=run.run_id, tool="scan_xss", url=url)
+    logger.log(
+        event="scan_start",
+        run_id=run.run_id,
+        tool="scan_xss",
+        url=url,
+        detail=f"method={method}",
+    )
 
     # S0/S1: normalize and decide before the first request exists.
     decision = run.check(url, "S1")
@@ -368,7 +374,7 @@ def scan(
                 )
             fid = finding_id(
                 decision.host,
-                path_of(outcome.url),
+                path_of(base.target.url),
                 parameter,
                 attempt.context,
                 attempt.family,
@@ -386,7 +392,13 @@ def scan(
             observation_error = ""
             try:
                 write_observation(
-                    run, decision.host, fid, outcome.url, attempt, verification
+                    run,
+                    decision.host,
+                    fid,
+                    outcome.url,
+                    attempt,
+                    verification,
+                    method=method,
                 )
             except Exception as exc:  # noqa: BLE001 - evidence I/O is reported, not fatal
                 observation_error = type(exc).__name__

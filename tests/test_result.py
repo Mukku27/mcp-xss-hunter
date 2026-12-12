@@ -138,6 +138,23 @@ def test_a_long_response_stays_under_the_byte_budget_and_is_valid_json():
     assert "<!doctype" not in encoded.lower()
 
 
+def test_long_injection_url_and_payload_are_trimmed_inside_the_budget():
+    long_injection = "http://127.0.0.1:5117/" + ("b" * 2000)
+    long_payload = "P" * 800
+    item = finding().model_copy(
+        update={"injection_url": long_injection, "payload": long_payload}
+    )
+
+    bounded = bound_scan(response().model_copy(update={"confirmed": [item]}))
+
+    assert len(bounded.confirmed) == 1
+    assert len(bounded.confirmed[0].injection_url) <= 600
+    assert bounded.confirmed[0].injection_url.endswith("\u2026")
+    assert len(bounded.confirmed[0].payload) <= 300
+    assert bounded.confirmed[0].payload.endswith("\u2026")
+    assert serialized_bytes(bounded) <= MAX_BYTES
+
+
 def test_a_normal_result_is_not_truncated():
     original = response().model_copy(
         update={"confirmed": [finding()], "tested_held": [held()]}
