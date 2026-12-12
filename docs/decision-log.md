@@ -1,13 +1,13 @@
 # Decision log
 
 Every entry records a choice, the reason, and the evidence that the choice behaves as described.
-Dates are the build dates. The contract is `context/00-founder-requirements.md`.
+Dates are the build dates. The behavior these entries describe is the behavior the code and tests still enforce.
 
 ---
 
 ## D1. Python, three runtime dependencies
 
-**Choice.** Python 3.11–3.13, `mcp`, `httpx`, `playwright`. `pytest` is the only dev dependency.
+**Choice.** Python 3.11–3.13, `mcp`, `httpx`, `playwright`. Dev tools are `pytest` and `ruff`.
 The HTML tokenizer, TOML reader, HTTP lab server, hashing, and JSON handling come from the standard
 library.
 
@@ -28,12 +28,12 @@ Return-type annotations generate the output schemas.
 and the Python SDK client. A raw `initialize` request that asked for `2026-07-28` received
 `2025-11-25`.
 
-**Why it matters.** The implementation plan warned that the SDK documentation and the negotiated
-revision could differ. They do. The README and submission claim `2025-11-25` only. A future review
-should re-run the handshake before claiming a newer revision.
+**Why it matters.** SDK documentation and the negotiated revision can differ. They do. The README
+claims `2025-11-25` only. A future review should re-run the handshake before claiming a newer
+revision.
 
-**Rejected.** HTTP/SSE transport. The brief asks for an agent-callable server, and stdio removes a
-listener, an auth story, and a port from the threat model.
+**Rejected.** HTTP/SSE transport. stdio removes a listener, an auth story, and a port from the
+threat model.
 
 **Rejected.** A hand-written JSON-RPC layer. The official SDK is tested against real clients and keeps
 the protocol details out of the security code.
@@ -117,15 +117,15 @@ be reported as held with `context_not_supported` rather than guessing.
 attribute breakouts, JavaScript string breakout, JSON/script breakout, and a `javascript:` URL with
 a click verifier.
 
-**Why.** The brief asks for context-matched payloads, not a fuzzer. One payload per family is
-auditable, non-destructive, and easy to explain. Each entry states its context, why it works, and the
-expected signal.
+**Why.** The catalogue is context-matched, not a fuzzer. One payload per family is auditable,
+non-destructive, and easy to explain. Each entry states its context, why it works, and the expected
+signal.
 
 **Evidence.** Four canonical runs confirm body, attribute, script, and URL. `/multi` returns two
 findings in one response. `tests/test_payloads.py` checks context matching and nonce stamping.
 
-**Rejected.** A generic payload list tried against every reflection. That is the behavior the brief
-calls out as the gap.
+**Rejected.** A generic payload list tried against every reflection. That treats a text node, a
+quoted attribute, and a JavaScript string as the same sink.
 
 **Rejected.** An LLM choosing payloads at run time. It would make the result harder to reproduce and
 add a network dependency to a safety path.
@@ -259,7 +259,7 @@ claiming a hard stop.
 parameter into HTML body, attribute, script, URL, textarea, JSON, and a two-point page. It also has
 `/encoded`, `/redirect`, `/redirect-missing`, `/loop`, `/external`, and `/meta`.
 
-**Why.** Every acceptance test must run from a fresh clone without a container, a database, or a
+**Why.** Every documented case must run from a fresh clone without a container, a database, or a
 third-party app. The routes make each context deterministic. The app is marked deliberately
 vulnerable in every response.
 
@@ -290,16 +290,16 @@ rather than hidden.
 
 | Feature | Why it was not built |
 |---|---|
-| Crawler/spider | The brief is one URL and one parameter; a crawler widens scope without authorization |
+| Crawler/spider | One URL and one parameter; a crawler widens scope without a new authorization decision |
 | Dashboard / web UI | The client is the agent; a UI adds a server and a session model |
 | Database / queue / workers | One run, one process, local files; a queue adds failure modes with no proof value |
-| Authenticated scanning | Cookies and sessions create a credential boundary the brief does not ask for |
-| WAF fuzzing / large payload lists | The brief asks for context-matched payloads, not a bypass competition |
-| Stored / blind XSS infrastructure | Needs a second identity and an external callback; out of scope |
+| Authenticated scanning | Cookies and sessions create a credential boundary this tool does not model |
+| WAF fuzzing / large payload lists | Context-matched payloads, not a bypass competition |
+| Stored / blind XSS infrastructure | Needs a second identity and an external callback |
 | External proof callback | Puts a request on a third-party host and makes proof depend on the network |
 | LLM payload selection | Adds an unreproducible step to the proof path |
-| DalFox / XSStrike wrapper | Reproduces the reflection gap the brief names |
-| HTTP/SSE transport | stdio is enough for an agent client and removes a listener |
+| DalFox / XSStrike wrapper | Reproduces a reflection-only result and skips the browser gate |
+| HTTP/SSE transport | stdio is enough for a local agent and removes a listener |
 | `context.route` for S5 | Measured failure: redirect hops bypassed it |
 | `.env` auto-loading | Hidden configuration is harder to audit; the environment is explicit |
 
@@ -315,31 +315,30 @@ rather than hidden.
 4. **The URL context needs a click.** It is marked, not hidden.
 5. **One payload per family.** A blocked payload does not prove the surface is safe; it proves this
    attempt did not execute.
-6. **The demo at the time of this entry was `docs/demo.mp4` (2:58).** Codex drove the tools in a
-   terminal. Narration is the macOS Samantha voice, not a microphone. Later recordings and the
-   public documentation layout are D19. The submission email was never stored in this repository.
+6. **Recordings.** Session recordings are published as GitHub Release assets, not as files in
+   the repository:
+   <https://github.com/Mukku27/mcp-xss-hunter/releases>. The storyboard is `docs/demo-script.md`.
 
 ---
 
-## D19. The public docs are a product surface — 2026-12-12
+## D19. POST is one form field, with the same gate
 
-**Choice.** The README is the front door: what the server does, how to run it, what was measured.
-`SECURITY.md` is the use policy and the threat model. `docs/architecture.md` is the code
-walkthrough. `docs/tools.md` is the MCP contract. `docs/traceability.md` holds the requirement
-matrix that used to sit at the bottom of the README. `CONTRIBUTING.md` and `CHANGELOG.md` sit at
-the root. `docs/README.md` is the index.
+**Choice.** `method` is `GET` or `POST`. GET puts the marker in the query string. POST sends one
+`application/x-www-form-urlencoded` field and removes that parameter from the query so the marker
+is not also in the URL. A 302/303 becomes GET with no body. A 307/308 keeps the POST body. The
+browser submits a local harness form whose action is the allowlisted URL.
+`HTMLFormElement.prototype.submit.call(form)` is the submit call, so an input named `submit`
+cannot clobber `form.submit`. Chromium's CDP `Fetch.requestPaused` fires for the submitted
+`http` or `https` POST and does not report `about:` or `data:` documents, so S5 has no scheme
+exception: every paused URL is checked. The harness is an `about:blank` document, and the
+browser therefore sends `Origin: null` and `Sec-Fetch-Site: cross-site`. A target that rejects
+that origin can answer 403 during verification after the probe saw a reflection. The tool
+records the HTTP status and holds the attempt. It does not spoof `Origin`.
 
-**Why.** A reviewer opening the repository needs the safety boundary and the pipeline without
-reading the hiring contract first. `assignment.md` and `context/` stay as the contract. They are
-not the operator guide.
+**Why.** Reflected XSS often lives on a form POST, and a GET-only probe reports that sink as
+"not reflected". The proof rule does not change: two nonce signals, fresh context, hashed
+evidence. JSON bodies, headers, and multipart uploads are still out, because each is a different
+parser and a different place for the marker to hide.
 
-**Evidence.** `uv run pytest -q` on this date collected 122 tests and exited 0 (Python 3.12.16,
-Chromium 156.0.8078.4). `ffprobe` `format.duration` was re-measured:
-`docs/demo.mp4` 178.433333 s, `docs/demo-narrated.mp4` 133.866667 s, `docs/demo-opencode.mp4`
-133.862993 s. Sampled frames of the narrated cut and the OpenCode desktop recording show a
-confirmed lab finding, a held reflection, and an S1 refusal. Those frame notes are in the README
-and in `docs/validation.md` §7. Run ids that appear only inside the later two videos were not
-transcribed.
-
-**Left unchanged.** No scanner behavior changed in this pass. The measured Inspector run ids in
-the README are still the November sample-evidence runs.
+**Rejected.** Putting the POST payload into the query string as well. That would test a different
+request than the form the page actually submits.

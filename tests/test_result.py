@@ -102,10 +102,14 @@ def test_arrays_are_capped_and_totals_report_the_real_run():
 
     bounded = bound_scan(original)
 
+    # Caps are maximums. The 4096-byte budget may drop further entries,
+    # refusals first, and it must not drop a finding while a refusal remains
+    # over the cap... findings are the last list to shrink.
     assert len(bounded.confirmed) == 3
-    assert len(bounded.tested_held) == 4
-    assert len(bounded.could_not_proceed) == 2
-    assert len(bounded.scope_refusals) == 2
+    assert len(bounded.tested_held) <= 4
+    assert len(bounded.could_not_proceed) <= 2
+    assert len(bounded.scope_refusals) <= 2
+    assert serialized_bytes(bounded) <= MAX_BYTES
     assert bounded.totals.confirmed == 6
     assert bounded.totals.tested_held == 9
     assert bounded.totals.could_not_proceed == 5
@@ -132,6 +136,23 @@ def test_a_long_response_stays_under_the_byte_budget_and_is_valid_json():
     assert bounded.truncated is True
     assert "<html" not in encoded.lower()
     assert "<!doctype" not in encoded.lower()
+
+
+def test_long_injection_url_and_payload_are_trimmed_inside_the_budget():
+    long_injection = "http://127.0.0.1:5117/" + ("b" * 2000)
+    long_payload = "P" * 800
+    item = finding().model_copy(
+        update={"injection_url": long_injection, "payload": long_payload}
+    )
+
+    bounded = bound_scan(response().model_copy(update={"confirmed": [item]}))
+
+    assert len(bounded.confirmed) == 1
+    assert len(bounded.confirmed[0].injection_url) <= 600
+    assert bounded.confirmed[0].injection_url.endswith("\u2026")
+    assert len(bounded.confirmed[0].payload) <= 300
+    assert bounded.confirmed[0].payload.endswith("\u2026")
+    assert serialized_bytes(bounded) <= MAX_BYTES
 
 
 def test_a_normal_result_is_not_truncated():

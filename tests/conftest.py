@@ -12,6 +12,15 @@ class _CanaryHandler(BaseHTTPRequestHandler):
     hits: list[str] = []
 
     def do_GET(self):  # noqa: N802 - stdlib naming
+        self._record()
+
+    def do_POST(self):  # noqa: N802 - stdlib naming
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(length)
+        self._record()
+
+    def _record(self) -> None:
         type(self).hits.append(self.path)
         body = b"canary"
         self.send_response(200)

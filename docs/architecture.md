@@ -1,166 +1,175 @@
 # Architecture
 
-This is the walkthrough of one `scan_xss` call. The README has the short version. The decision log records why each boundary was chosen.
+`mcp-xss-hunter` is one process. An MCP client, or a later caller of the same `scan()` function,
+hands it a URL and a parameter name. The process probes that input, classifies where a marker
+lands, tries one payload for that context, and asks headless Chromium whether the payload ran.
+It writes evidence locally and returns a bounded JSON result.
 
-The package is one module per stage:
+Nothing in the pipeline promotes a reflection into a finding. A stage can only hold, block, or,
+at the last step, confirm.
 
-| Module | Stage |
-|---|---|
-| `xss_hunter/server.py` | MCP registration, input schemas, shutdown-safe tool boundary |
-| `xss_hunter/scope.py` | URL normalization and the allowlist |
-| `xss_hunter/logging_jsonl.py` | Append-only decision log |
-| `xss_hunter/runctx.py` | Per-run counters and the 30-second budget |
-| `xss_hunter/probe.py` | Marker request and manual redirects |
-| `xss_hunter/classify.py` | Where each marker occurrence sits |
-| `xss_hunter/payloads.py` | One reviewed payload per context family |
-| `xss_hunter/verify.py` | Headless Chromium, signals, replay, screenshots |
-| `xss_hunter/evidence.py` | The evidence tree and the finding hash |
-| `xss_hunter/result.py` | The 4096-byte agent response |
-| `xss_hunter/scan.py` | The order of the stages above |
-| `xss_hunter/models.py` | The three result arrays and the error object |
-| `xss_hunter/ids.py` | Run ids, nonces, and stable finding ids |
+## MCP surface
 
-`labapp/` is a separate process. It is the local target, not part of the server.
+Three tools over stdio: `scan_xss`, `get_evidence`, `list_scope`. The `xss-hunter` command calls
+the same `scan()` function and prints the same JSON; with no arguments it serves stdio, so an
+existing client configuration does not change. Expected failures stay inside
+the structured result (`is_error` stays false) so the agent can read `code` and `needs`.
+
+`scan_xss` is annotated as not read-only, not idempotent, and not open-world.
+`destructive_hint` is true because `method="POST"` sends a non-safe request that can change
+state on the target. It writes a local evidence tree and sends requests only to allowlisted hosts.
+`get_evidence` and `list_scope` are read-only and idempotent.
+
+The `xss-hunter` command exits 0 for a completed, refused, held, or blocked scan. It exits 1
+for invalid input, a broken allowlist, missing or tampered evidence, and an internal error.
+Argparse usage errors exit 2. `serve` and `stdio` are parsed before the server starts, so
+`xss-hunter serve --help` prints usage.
+
+`xss-hunter://scope` returns the allowlist as JSON. `xss-hunter://findings/{finding_id}` returns
+one integrity-checked record. A missing or malformed id is `ResourceNotFoundError` (JSON-RPC
+`-32602`). A record whose hash does not match (`EVIDENCE_TAMPERED`) or that cannot be parsed
+(`EVIDENCE_UNREADABLE`) is `ResourceError` (JSON-RPC `-32603`). The `review_parameter` prompt
+tells the agent to read scope first and to treat only `confirmed` as a finding. It validates
+`url` with `normalize_url`, `parameter` with `PARAMETER_RE`, and `method` as `GET` or `POST`,
+and rejects invalid arguments with JSON-RPC `-32602`. Validated values are JSON inside
+`<target_input>` delimiters and are framed as untrusted data.
 
 ## Pipeline
 
 ```
-scan_xss(url, parameter)
-        │
-        ▼
- S0/S1  normalize, exact host:port ──refuse──▶ OUT_OF_SCOPE + JSONL
-        │
-        ▼
- probe  unique marker, redirects followed by hand, each hop re-checked (S2)
-        │
-        ▼
- locate every marker occurrence
-        │
-        ▼
- classify  html_body | attribute | script | url   (+ sub-context)
-        │
-        ▼
- select one reviewed payload per distinct (context, sub_context), nonce-stamped
-        │
-        ▼
- browser  baseline load → payload load → dialog / console / DOM must contain the nonce
-          every request passes the S5 fence; the final URL is checked at S4
-        │
-        ▼
- replay   same payload, same nonce, a new browser context
-        │
-        ▼
- evidence finding.json + proof.png + replay.png + replay.md + sha256
-        │
-        ▼
- result   confirmed[] | tested_held[] | could_not_proceed[]
+caller
+  │  url + parameter
+  ▼
+S0/S1  normalize the URL, exact host:port allowlist
+       refuse ──▶ OUT_OF_SCOPE + one JSONL line, zero requests
+  ▼
+probe  unique marker, GET query or one POST form field
+       redirects followed by hand, every hop re-checked (S2)
+       302/303 become GET; 307/308 keep the POST body
+  ▼
+locate every marker occurrence in the response body
+  ▼
+classify each occurrence: html_body | attribute | script | url
+  ▼
+select one reviewed payload per distinct (context, sub_context), stamp a nonce
+  ▼
+browser  baseline load, then payload load
+         dialog / DOM / console must contain the nonce
+         every request passes the S5 fence; the final URL is checked at S4
+  ▼
+replay   same payload, same nonce, new browser context
+  ▼
+evidence finding.json + proof.png + replay.png + replay.md + sha256
+  ▼
+result   confirmed[] | tested_held[] | could_not_proceed[]
 ```
 
-A failure at any rung below publishes nothing in `confirmed`.
+| Module | Responsibility |
+|---|---|
+| `xss_hunter/server.py` | MCP tools, resources, the review prompt, typed results |
+| `xss_hunter/scan.py` | Order of stages and the downgrade rules |
+| `xss_hunter/scope.py` | URL normalization and the allowlist match |
+| `xss_hunter/logging_jsonl.py` | Append-only `logs/scope.jsonl` |
+| `xss_hunter/runctx.py` | Per-run counters and the 30-second budget |
+| `xss_hunter/probe.py` | Marker request and manual redirects |
+| `xss_hunter/classify.py` | HTML tokenizer plus attribute and JS scanners |
+| `xss_hunter/payloads.py` | One reviewed payload per context family |
+| `xss_hunter/verify.py` | Playwright session, CDP fence, signals, screenshots |
+| `xss_hunter/evidence.py` | Evidence tree and the integrity check |
+| `xss_hunter/result.py` | 4 KB response budget |
+| `labapp/` | Local lab used by tests and the documented runs |
 
-| Rung | Question | On failure |
+## Verification ladder
+
+| Rung | Question | If the answer is no |
 |---|---|---|
-| R1 reflection | Is the marker in the response body? | `tested_held`: `param_not_reflected` |
-| R2 context | Is there a reviewed payload for that syntax? | `tested_held`: `context_not_supported` |
-| R3 execution | Did a browser signal contain the nonce? | `tested_held`: `payload_did_not_execute` |
-| R4 replay | Did the same nonce fire again in a fresh context? | `could_not_proceed`: `non_deterministic` |
-| R5 evidence | Was the bundle written and hashed? | `could_not_proceed`: `finding_write_failed` or `observation_screenshot_missing` |
+| R1 reflection | Is the marker in the response? | `tested_held: param_not_reflected` |
+| R2 context | Can the occurrence be classified? | `tested_held: context_not_supported` |
+| R3 execution | Did a browser signal contain the nonce? | `tested_held: payload_did_not_execute` |
+| R4 replay | Did the same nonce fire in a fresh context? | `could_not_proceed: non_deterministic` |
+| R5 evidence | Was the bundle written and hashed? | not published |
 
-`context_override` replaces the classifier's choice with one of `html_body`, `attribute`, `script`, or `url`. The browser gate is unchanged. An override that does not execute is held or blocked, the same as any other attempt.
+Only R5 appends to `confirmed`. `tested_held` and `could_not_proceed` are run status. They are
+not findings, and they are not merged into the confirmed list.
 
-## Scope
+A baseline load runs first with a benign marker. If that page already produces the nonce, the
+attempt is not trusted. The nonce is unique per attempt and is not a string the lab page contains
+on its own.
 
-`normalize_url` rebuilds the URL from parsed parts and returns a `host:port` key. The rest of the program sends that rebuilt URL, not the caller's original string.
+## Scope fence
 
-Normalization refuses, rather than guessing, when it sees:
+Matching is exact on a normalized `host:port`. Missing ports become 80 or 443 before the match.
+The comparison lowercases the host, strips a trailing dot, and converts IDN to punycode. Userinfo,
+non-HTTP schemes, backslashes, control characters, and percent-encoded hosts are refused. Wildcards
+are rejected when the config file loads. An empty allowlist refuses everything.
 
-- an empty URL, a URL longer than 2048 characters, or a URL `urlsplit` cannot parse
-- a scheme other than `http` or `https`
-- userinfo, or an `@` in the authority
-- a backslash, whitespace, or a character below `0x20` or equal to `0x7F`
-- a percent-encoded host
-- a percent-decoded path, query, or fragment that contains a control character
-- a missing host, an invalid port, or a port outside 1–65535
-
-A missing port becomes 80 or 443. The host is lowercased, a trailing dot is removed, bracketed IPv6 literals are unwrapped, and an IDN label is encoded to punycode before the comparison. Allowlist entries must already be `host:port`. A `*` in an entry fails config load. An empty `hosts` list is valid and means every target is refused. It is not replaced with localhost.
-
-`config_path_from_env` reads `XSS_HUNTER_SCOPE_CONFIG`, then `./config/scope.toml`, then the `config/scope.toml` next to the package. The server does not load a `.env` file.
-
-## Probe
-
-`httpx` is created with redirects disabled. `probe.py` puts a unique alphanumeric nonce in the named query parameter, sends `GET`, and reads `Location` itself. Each hop is normalized and checked at S2 before the next request. The chain stops at five redirects. A redirect with no `Location`, a sixth hop, a body over 2_000_000 bytes, a connection error, or a timeout becomes `could_not_proceed` with `REDIRECT_ERROR`, `TARGET_UNREACHABLE`, or `TIMEOUT`. The per-request timeout is 10 seconds, shortened to whatever remains of the run budget.
-
-The marker is searched for as a literal string. Zero occurrences is `param_not_reflected`. That result lists the status code, the body size, and the redirect count. It does not say the parameter is safe.
-
-## Classification
-
-`classify.py` feeds the body to the standard-library `HTMLParser`, which records start-tag ranges, script contents, RCDATA (`textarea`, `title`), `style`, and comments. A small scanner reads attributes inside each start tag. A JavaScript scanner names the state at the marker: string, template, comment, JSON (`type` containing `json`), or raw script.
-
-Each occurrence becomes one injection point. Points are then collapsed to one attempt per `(context, sub_context)`, first occurrence first.
-
-| Context | Sub-context | How it is recognized |
+| Checkpoint | When | What it stops |
 |---|---|---|
-| `html_body` | `html_text` | a text node |
-| `html_body` | `html_textarea`, `html_title` | RCDATA |
-| `html_body` | `html_style` | a `style` element |
-| `html_body` | `html_comment` | an HTML comment; no payload is selected |
-| `html_body` | `unclassified` | the parser raised; no payload is selected |
-| `attribute` | `quoted_double`, `quoted_single`, `unquoted` | an ordinary attribute value |
-| `attribute` | `event_handler` | an `on*` attribute with a name longer than `on` |
-| `attribute` | `attribute_name`, `tag_syntax` | the marker is in the name or the tag syntax; no payload |
-| `script` | `js_string_double`, `js_string_single`, `js_template`, `js_comment`, `js_raw`, `js_json` | inside a `script` element |
-| `url` | the attribute name (`href`, `src`, `action`, …) | a URL-bearing attribute |
+| S0 | URL normalization | userinfo, bad schemes, encoded hosts |
+| S1 | before the probe | the target itself is out of scope |
+| S2 | before each redirect hop | a 302 (or any hop) onto a disallowed host |
+| S3 | before a browser navigation URL is built | a payload URL that left the allowlist |
+| S4 | after navigation completes | a meta refresh or script redirect |
+| S5 | every browser request, via CDP `Fetch` | subresources and browser-followed redirects |
 
-URL-bearing names are `href`, `src`, `action`, `formaction`, `data`, `poster`, `background`, `cite`, `longdesc`, `usemap`, `manifest`, `ping`, `srcset`, and `base`. A redirect is a scope event, not an injection context. The "URL" family in this tool means a URL-bearing attribute.
+S5 pauses the request before Chromium sends it. A refused request is failed with `BlockedByClient`
+and recorded on the run. Playwright `context.route` was measured and did not see the document
+request of a redirect hop, so it is not the fence. The measurement and the replacement are in
+[`decision-log.md`](decision-log.md).
 
-A parser exception does not raise out of `classify`. Every occurrence is marked `unclassified`, and the scan holds it as `context_not_supported`.
+`httpx` is created with `follow_redirects=False`. `probe.py` reads `Location`, joins it, checks
+scope, and stops at five hops. A missing `Location` fails closed. Each hop uses a new client, so
+no cookie jar crosses hosts.
 
-## Payloads
+## Classification and payloads
 
-`payloads.py` keeps one reviewed template per family. The nonce is the only value substituted into the template, and it is alphanumeric so quoting does not change it.
+`classify.py` uses the standard-library `HTMLParser` for text nodes, tag ranges, script data,
+RCDATA, and comments. A small attribute scanner and a JavaScript string scanner classify each
+marker offset. Occurrences are deduplicated by `(context, sub_context)`.
 
-| Family | Used for | What the browser must do |
-|---|---|---|
-| `html_text` | a text node | run an element that fires on load |
-| `html_textarea`, `html_title`, `html_style` | raw text elements | close that element, then the same kind of element |
-| `attribute_double`, `attribute_single`, `attribute_unquoted` | a quoted or unquoted value | close the value and the tag |
-| `attribute_event` | an `on*` handler | leave the handler, then an element that fires on load |
-| `script_breakout` | every script sub-context | close the `script` element; the HTML tokenizer ends the element at the first literal `</script>` |
-| `url_javascript` | a quoted `href`, `action`, or `formaction` | a `javascript:` URL, activated by a click |
-| `url_breakout` | any other URL attribute, including an unquoted `href` and `src` | close the attribute; a `javascript:` URL would not run there |
+The classifier is a hypothesis. A wrong context can select a payload that does not execute. It
+cannot create a finding, because the browser is the arbiter.
 
-Comments, tag names, attribute names, and `unclassified` points have no template. They are held.
+`payloads.py` keeps one reviewed payload per family: an image handler for HTML text, breakouts for
+textarea, title, and style, quote-matched attribute breakouts, a `</script>` breakout for script
+and JSON, and a `javascript:` URL that the verifier clicks. Each catalogue payload's only
+effect is a local dialog containing the nonce. The verifier also accepts a console line or a
+DOM node that carries the nonce, but the shipped payloads are dialog-only. None of them read
+cookies, call another host, or write storage.
 
-## Browser proof
+URL-context findings set `requires_interaction: true`. A `javascript:` URL does not run on load,
+and the tool does not pretend that it does.
 
-`verify.py` launches one Chromium process. The observation context and each replay context are separate Playwright contexts with a temporary profile. Contexts are closed when the attempt ends.
+## Browser session
 
-The order inside one attempt:
+One Chromium process. One context for the baseline and the first observation. Replay opens a new
+context with no shared storage and closes it afterwards. Service workers are blocked. The profile
+is Playwright's temporary profile.
 
-1. **Baseline.** Load the page with the benign marker. If a signal already contains a candidate nonce, the run stops with `nonce_signal_without_payload`. A page that already knew the nonce cannot become a finding.
-2. **Observation.** Load the payload URL. Watch dialogs and console messages (capped at 20 each, text capped at 200 characters). Then look for a DOM marker. The first signal whose text contains the nonce wins, in that order: dialog, console, DOM.
-3. **Activation.** Only when the payload says `requires_interaction`. The verifier clicks the element that carries the nonce, or submits the form that carries it. The click timeout is 3 seconds. The finding keeps `requires_interaction: true`.
-4. **Screenshot.** After a signal, a banner is drawn on the page and a viewport screenshot is taken. The banner labels the file. The dialog or DOM text in `finding.json` is the signal.
-5. **Replay.** A new context, the same URL, the same payload, the same nonce. A second signal publishes. A missing second signal is `non_deterministic` and is not a finding.
+A signal is a dialog message, a console line, or a DOM element whose id or leaf text equals the
+nonce. The page source containing the payload is not a signal. When the page returns HTTP 400
+or higher and no nonce signal appears, the signal detail includes that status.
 
-Navigation waits for `load`, at most 10 seconds, and then 500 milliseconds for the signal to settle. Both limits shrink to the time left in the run budget.
+POST verification loads a local harness and submits one field with
+`HTMLFormElement.prototype.submit.call(form)`, so an input named `submit` cannot replace the
+form's submit method. Chromium's CDP `Fetch.requestPaused` reports the submitted `http` or
+`https` request. `about:` and `data:` URLs are not paused by that event, and the fence does
+not special-case them: every paused URL is checked at S5. The harness document is
+`about:blank`, so the browser sends `Origin: null` and `Sec-Fetch-Site: cross-site`. A target
+that rejects a null origin can return 403 to the browser while the probe, which sends no
+`Origin` header, still sees a reflection. That run is held. The tool does not spoof `Origin`.
 
-### The request fence
-
-Every browser context opens a CDP `Fetch` session that pauses requests before they are sent. An in-scope request is continued. An out-of-scope request is failed with `BlockedByClient` and recorded. Playwright `context.route` was measured and did not see a redirect hop, so it is not the fence. The measurement and the canary tests are decision D9 and `tests/test_verify.py`.
-
-S4 checks `page.url` after navigation. A meta refresh or a scripted navigation that lands off-scope is refused there as well.
+Screenshots are taken after the signal and then annotated with a banner. The banner labels the
+file. The proof is the signal text stored in `finding.json`.
 
 ## Evidence
 
 ```
-evidence/<host-slug>/<run-id>/
+evidence/<target-slug>/<run-id>/
   run.json
-  held.json                         # present when something was held
-  blocked.json                      # present when something was blocked
+  held.json
+  blocked.json
   observations/<finding-id>/
-    observe.json
-    observe.png
   findings/<finding-id>/
     finding.json
     proof.png
@@ -168,64 +177,53 @@ evidence/<host-slug>/<run-id>/
     replay.md
 ```
 
-The host slug is the normalized host with non-alphanumerics turned into underscores. `127.0.0.1:5117` becomes `127_0_0_1_5117`.
+`finding.json` includes a sha256 of its canonical JSON with the hash field removed. `get_evidence`
+recomputes that hash and refuses the record if it does not match. A hand-edited finding cannot be
+read back as confirmed evidence.
 
-`finding_id` is `f-` plus the first 12 hex characters of SHA-256 over `host`, path, parameter, context, and payload family, joined by `0x1f`. The same sink produces the same id on a later run. The nonce and the run id change. The tool does not diff those runs.
+The agent-facing response does not inline screenshots or response bodies. Paths and hashes do.
 
-`finding_sha256` is the SHA-256 of the canonical JSON with that field removed. `get_evidence` recomputes it and returns `INVALID_INPUT` when the bytes differ, when the id is unknown, or when the id does not match `f-` plus 12 hex characters. Lookup walks `evidence/**/findings/<id>/finding.json` and uses the newest file.
+## Result budget
 
-`replay.md` is the human sheet: target, parameter, context, payload, nonce, both signals, and the commands that re-derive them.
+`result.py` caps the arrays at 3 confirmed, 4 held, 2 blocked, and 2 refusals, then trims long
+strings. If the JSON is still over 4096 bytes, whole entries are dropped from refusals, then
+blocked, then held, then confirmed. `totals` keeps the real counts. `truncated` is set when the
+arrays are not the whole run. The evidence files keep every held and blocked entry.
 
-## The agent-facing response
+Expected failures (`invalid`, `refused`, `blocked`) are structured results with an `error` object.
+They are not MCP protocol errors, so an agent can read `code`, `checkpoint`, and `needs` from the
+same shape as a successful run. Unexpected exceptions are caught at the tool boundary and returned
+as `INTERNAL_ERROR` with no finding.
 
-`result.py` keeps `structuredContent` inside 4096 bytes.
+## Run budget
 
-| Cap | Value |
-|---|---|
-| confirmed entries | 3 |
-| held entries | 4 |
-| blocked entries | 2 |
-| scope refusals | 2 |
-| held payload strings kept | 3, each trimmed to 300 characters |
-| signal detail, reproduce, evidence path | trimmed |
+`RunContext` records a monotonic start. The remaining time is checked between stages and folded
+into the next HTTP or navigation timeout. The defaults are 30 seconds for the run, 10 seconds for
+one request or navigation, and five redirect hops. An in-flight operation can finish its own
+timeout, so a run can land slightly over 30 seconds. An expired budget is `TIMEOUT` with `needs`,
+not an empty success.
 
-`totals` is computed from the full lists before any cap. If the JSON is still over 4096 bytes, whole entries are dropped from the end of `scope_refusals`, then `could_not_proceed`, then `tested_held`, then `confirmed`. `truncated` becomes true whenever a cap or a drop applied. The evidence tree keeps the entries the response dropped.
+## Lab
 
-The tool's text content is one line, for example `scan_xss: 1 confirmed, 0 held, 0 blocked [run r-…]`. The same object is `structuredContent`. `is_error` stays false for an expected refusal, so the agent can read `error.code` from the normal result. Unexpected exceptions at the tool boundary become `INTERNAL_ERROR` and publish no finding.
+`labapp` is a threaded stdlib HTTP server bound to `127.0.0.1`. Canonical routes (`/body`,
+`/attribute`, `/script`, `/url`, `/encoded`, `/multi`, `/redirect`, and the fence fixtures) make
+each context deterministic. `labapp/site.py` adds an unlabeled storefront so a sink can sit inside
+an ordinary page. The lab sends no outbound requests and must not be deployed.
 
-## Budgets
+## What this design leaves out
 
-| Limit | Value | Where |
-|---|---|---|
-| Run wall clock | 30 seconds, checked between stages | `runctx.py` |
-| Probe timeout | 10 seconds, or the time remaining | `probe.py` |
-| Redirect hops | 5 | `probe.py` |
-| Response body | 2_000_000 bytes | `probe.py` |
-| Navigation | 10 seconds | `verify.py` |
-| Click | 3 seconds | `verify.py` |
-| Attempts | one per distinct `(context, sub_context)` | `classify.py` |
-| Browser contexts | one observation context, plus one fresh context per replay | `verify.py` |
+The following are omitted because each one changes the safety boundary, not because they are
+uninteresting:
 
-A page with many distinct contexts is stopped by the 30-second budget. There is no unbounded payload loop.
+- crawling or asset discovery
+- a dashboard or other UI
+- stored XSS, which needs a second request and a second identity
+- DOM-only sinks, which never place the marker in the HTTP body
+- authenticated sessions and cookie jars
+- WAF evasion and large payload catalogues
+- an LLM that chooses payloads at runtime
+- an external proof callback
+- HTTP/SSE transport, which would add a listener
 
-## Lab process
-
-`labapp` is a threaded standard-library HTTP server. `make_server` binds `127.0.0.1`. The port defaults to 5117 (`XSS_HUNTER_LAB_PORT`).
-
-Two layers share the process:
-
-- `labapp/site.py` renders a storefront (`/`, `/catalog`, `/products`, `/support`, `/share`, `/reviews`, `/search`, `/suggest`). The sinks are ordinary page elements. Nothing in the UI names them.
-- `labapp/app.py` serves the deterministic acceptance routes (`/body`, `/attribute`, `/script`, `/url`, `/textarea`, `/json`, `/multi`, `/encoded`, `/redirect`, `/redirect-missing`, `/loop`, `/external`, `/meta`). They are not linked from the storefront.
-
-Every lab response carries a banner that the app is deliberately vulnerable and local. The measured storefront, Juice Shop, and DVWA rows are in [`lab-trials.md`](lab-trials.md).
-
-## Questions the design had to answer
-
-| Question | Choice |
-|---|---|
-| What does "URL context" mean? | A URL-bearing attribute. Redirects are scope checks. |
-| How wide is the allowlist? | Exact `host:port`. A path is not a boundary. |
-| Are wildcard subdomains allowed? | No. Config load rejects `*`. |
-| Is DNS rebinding mitigated? | No. It is disclosed in [`SECURITY.md`](../SECURITY.md). |
-| Which browser? | Chromium, the build Playwright installs. |
-| Are authenticated targets in scope? | No. The server has no cookie jar. |
+DOM-only behavior is a measured limit: local Juice Shop's search does not reflect the marker in
+the HTTP body, and the tool reports `param_not_reflected`. See [`lab-trials.md`](lab-trials.md).

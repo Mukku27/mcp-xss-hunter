@@ -1,20 +1,8 @@
 # Demo script — 2:20 to 2:50
 
-The recording is the one deliverable that has to be made on a machine with a microphone. This script
-is the plan; the repository ships everything it calls.
-
-**Status:** three recordings ship in this directory. This script is the storyboard for
-[`demo.mp4`](demo.mp4). `ffprobe` `format.duration` for that file is 178.433333 seconds.
-Narration is the macOS Samantha voice, named in the opening frame.
-
-| File | Duration | Session |
-|---|---|---|
-| [`demo.mp4`](demo.mp4) | 178.433333 s | Codex, this storyboard |
-| [`demo-narrated.mp4`](demo-narrated.mp4) | 133.866667 s | Shorter narrated cut of a Codex session |
-| [`demo-opencode.mp4`](demo-opencode.mp4) | 133.862993 s | OpenCode on a Linux desktop |
-
-Durations were re-measured on 12 December 2026. What the later two show, from sampled frames, is
-in the README.
+This script is the storyboard for a recorded agent session. The repository ships the commands
+it calls. The recordings themselves are GitHub Release assets:
+<https://github.com/Mukku27/mcp-xss-hunter/releases>.
 
 ---
 
@@ -236,8 +224,6 @@ Say:
 ## After recording
 
 - Runtime must be 2:00–3:00. Check the file duration, not the stopwatch.
-  `docs/demo.mp4` measures 178.433333 seconds.
 - The negative case and the refusal are both in that cut.
-- The file is in the repository. The README links to the GitHub blob, which plays in a browser.
-- Put that link in the submission email. The email has not been sent.
+- Publish the file as a GitHub Release asset. The repository does not store the video.
 - Optional cleanup: `codex mcp remove xss-hunter`.

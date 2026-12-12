@@ -1,92 +1,50 @@
-# Security
+# Security policy
 
-This file is the use policy and the threat model for `mcp-xss-hunter`. The behavior it describes is implemented in `xss_hunter/scope.py`, `xss_hunter/probe.py`, `xss_hunter/verify.py`, and `xss_hunter/logging_jsonl.py`. Design history is in [`docs/decision-log.md`](docs/decision-log.md).
+`mcp-xss-hunter` sends HTTP requests and browser navigations, and it can cause a page to run
+JavaScript. That is the test. It is also the reason the allowlist exists.
 
 ## Authorized use
 
-Run the server only against a host you own or are explicitly authorized to test. The default allowlist in [`config/scope.toml`](config/scope.toml) names three local lab ports:
+Use the tool only against systems you own or are explicitly authorized to test. The intended
+targets are local labs: the bundled `labapp`, a local OWASP Juice Shop, or a local DVWA.
 
-| Host | What it is for |
-|---|---|
-| `127.0.0.1:5117`, `localhost:5117` | The bundled lab, `python -m labapp` |
-| `127.0.0.1:3000`, `localhost:3000` | A local OWASP Juice Shop, if you start one |
-| `127.0.0.1:8080`, `localhost:8080` | A local DVWA, if you start one |
+The default allowlist in `config/scope.toml` contains only loopback hosts and the conventional
+local ports for those labs. An empty or unreadable allowlist refuses every target. Wildcards are
+rejected when the file loads.
 
-Adding a host to that file is an authorization decision. The server will send HTTP requests and drive a browser against every host that remains on the list. Do not add a public hostname, a third-party bug-bounty host, or any system you are not allowed to test.
+Do not point the allowlist at a host you are not allowed to test. Do not deploy `labapp`. It is
+deliberately vulnerable and binds `127.0.0.1` only.
 
-The bundled lab in `labapp/` is deliberately vulnerable. It binds `127.0.0.1` only. Do not deploy it, do not publish its port, and do not put it behind a reverse proxy.
+## What the tool refuses to do
 
-## Reporting a defect in this tool
+- Send a request to a host that is not an exact normalized `host:port` match.
+- Follow a redirect, browser navigation, or subresource onto a non-allowlisted host.
+- Publish a finding because a marker was reflected, HTML-encoded, or visible in a screenshot
+  without an execution signal.
+- Use an external callback, a cookie-stealing payload, or a payload that writes server state.
+  The catalogue triggers a local dialog containing a per-attempt nonce (the verifier also observes console and DOM signals, but ships dialog-only payloads).
+- Crawl, authenticate, or fuzz a WAF. Those are outside this tool on purpose: each one widens
+  what a single authorized parameter test is allowed to touch.
 
-Open a GitHub issue on [mukku27/mcp-xss-hunter](https://github.com/Mukku27/mcp-xss-hunter) for a defect in scope enforcement, the proof gate, evidence integrity, or the MCP contract.
+Refusals are appended to `logs/scope.jsonl` with a timestamp, run id, host, checkpoint, and reason.
 
+## Reporting a problem in this repository
+
+If you find a bug that lets a request leave the allowlist, publishes a finding without two
+execution signals, lets a tampered evidence record through, or crashes the MCP server into an
+unusable state, report it through
+[GitHub Private Vulnerability Reporting](https://github.com/Mukku27/mcp-xss-hunter/security/advisories/new).
 Include:
 
-- the tool call (`scan_xss`, `get_evidence`, or `list_scope`) and the arguments, with any secret redacted
-- the `run_id`, `error.code`, and `error.checkpoint` from the structured result
-- the matching line from `logs/scope.jsonl` if one was written
-- the commit you ran
+- the version (`xss_hunter.__version__`)
+- the checkpoint or tool you called
+- a redacted allowlist (hosts only) and the URL shape, not a live credential
+- the relevant `logs/scope.jsonl` lines and, if a finding was involved, `finding.json` with
+  screenshots omitted
 
-A report about an allowlist bypass should use a local canary, the same way `tests/test_scan_refusal.py` does. Do not demonstrate the bypass against a system you do not own, and do not attach evidence from a non-lab host. This repository has no bug-bounty program and no private disclosure address.
+Do not include secrets, session cookies, or evidence from a host you do not own. Public issues
+are for bugs that do not weaken the allowlist, the proof gate, or evidence integrity.
 
-## What the server refuses
-
-Scope is an exact normalized `host:port` allowlist. Ports always participate. A URL with no port is normalized to 80 or 443 before the comparison. Wildcards are rejected when the config loads. An empty or unreadable allowlist refuses every target.
-
-These inputs are refused before a request exists:
-
-- a host that is not on the list, including a subdomain of an allowed host
-- userinfo (`https://allowed@other/`)
-- a non-HTTP scheme
-- a backslash, a space, or a control character in the URL
-- a percent-encoded host
-- an IDN name is compared only after conversion to punycode
-
-The same check runs again at every later point a URL can change:
-
-| Checkpoint | When | What it stops |
-|---|---|---|
-| S0 | URL normalization | malformed and ambiguous URLs |
-| S1 | before the probe | a direct out-of-scope target |
-| S2 | before each redirect hop | an allowlisted host that redirects elsewhere |
-| S3 | before each browser navigation | a URL built for the browser |
-| S4 | after navigation | a final URL that left the allowlist |
-| S5 | every browser request, via CDP `Fetch` | a redirect or subresource the browser would otherwise send |
-
-At S5 the request is failed with `BlockedByClient` before Chromium sends it. Each refusal is appended to `logs/scope.jsonl`. The log records `ts`, `event`, `run_id`, `tool`, `url`, `host`, `reason`, `checkpoint`, and `detail`. It does not record response bodies, cookies, or authorization headers. The file is created mode `0600` and opened with `O_APPEND`.
-
-## What a finding is allowed to prove
-
-A confirmed result requires two executions of the same payload and the same nonce: one in the observation context, and one in a new browser context. The accepted signals are a dialog, a console message, or a DOM marker, and the signal text must contain the nonce. The catalogue that produces those signals is local and non-destructive: it does not read cookies, call another host, write storage, or change server state. URL-context proof is marked `requires_interaction: true` because the verifier clicks the element.
-
-Screenshots are files on disk. The tool response names their path. It does not inline the image or the response HTML.
-
-`get_evidence` recomputes `finding_sha256` over the canonical finding record and refuses the bundle if the hash does not match. A hand-edited `finding.json` does not come back as evidence.
-
-## Known gaps
-
-These are properties of the current design. They are also listed in the README.
-
-- **DNS rebinding is not checked.** The allowlist matches the host string in the URL. It does not pin the resolved address. Use a host you control, or pin DNS in the environment, when that distinction matters.
-- **The operator is the authorization boundary.** A person who can edit `config/scope.toml` or set `XSS_HUNTER_SCOPE_CONFIG` can point the server at another host. The process will then test that host.
-- **There is no authentication boundary.** The server sends no cookies and accepts no session. A login wall stops the run; it does not become a scanned session.
-- **The browser fence blocks off-scope subresources.** A page that needs a third-party script, font, or image can fail to execute for that reason. That is the tradeoff that keeps a lab run from contacting the network.
-- **One Chromium build.** Other engines are not part of the proof.
-- **The run budget is checked between stages.** An operation already in flight may run up to its own 10-second cap, so a run can finish slightly after 30 seconds.
-
-## Data the process writes
-
-| Path | Contents | Default |
-|---|---|---|
-| `logs/scope.jsonl` | scope decisions and run events | `XSS_HUNTER_LOG_PATH` |
-| `evidence/` | per-target run records, screenshots, replay notes | `XSS_HUNTER_EVIDENCE_DIR` |
-
-Both trees are gitignored. There is no telemetry, no external callback, and no account. Chromium uses a temporary Playwright profile that is discarded with the context. The server does not read a user browser profile.
-
-Stdout is the MCP protocol. Diagnostics go to stderr.
-
-## Dependencies
-
-Runtime dependencies are `mcp`, `httpx`, and `playwright`, pinned by `uv.lock`. Playwright downloads a Chromium build on `playwright install chromium`. `pytest` is the only development dependency. The HTML tokenizer, the TOML reader, the lab server, hashing, and JSON come from the Python standard library.
-
-Review `uv.lock` when you upgrade any of the three runtime packages. A newer MCP SDK can negotiate a different protocol revision; the revision this repository measured is `2025-11-25`.
+This repository does not run a private disclosure program for third-party websites. A result from
+this tool is not a vulnerability report until you have confirmed it on a target you are allowed
+to test.

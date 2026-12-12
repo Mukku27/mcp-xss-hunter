@@ -1,6 +1,6 @@
 """A deliberately vulnerable local lab.
 
-This app exists so every acceptance test is reproducible from a clean clone
+This app exists so every documented case is reproducible from a clean clone
 without pulling a third-party container. It binds 127.0.0.1 only, sends no
 external requests, and must never be deployed anywhere.
 
@@ -13,7 +13,7 @@ Two layers share the server:
 * The canonical routes below (``/body``, ``/attribute``, ``/script``,
   ``/url``, ``/encoded``, ``/multi``, redirects) keep the four injection
   contexts and the reflection-only negative case deterministic for the
-  acceptance tests and the demo. They are linked from nothing.
+  tests and the demo. They are linked from nothing.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _page(title: str, body: str) -> bytes:
     return (
         "<!doctype html><html><head><meta charset=\"utf-8\">"
         f"<title>{title}</title></head><body>{BANNER}{body}</body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 class LabHandler(BaseHTTPRequestHandler):
@@ -94,6 +94,16 @@ class LabHandler(BaseHTTPRequestHandler):
             return self._send(site.search_form())
         if route == "/suggest":
             return self._send(site.suggest())
+        if route == "/form":
+            # The query string is not echoed. The sink is the POST body.
+            return self._send(
+                _page(
+                    "form",
+                    '<div>Results for: </div>'
+                    '<form method="post" action="/form">'
+                    '<input name="q"></form>',
+                )
+            )
         if route == "/body":
             # C1: raw marker lands directly in a text node.
             return self._send(_page("body", f"<div>Results for: {q}</div>"))
@@ -192,17 +202,43 @@ class LabHandler(BaseHTTPRequestHandler):
 
         return self._send(_page("not found", "<p>not found</p>"), status=404)
 
-    def do_POST(self):  # noqa: N802 - stdlib naming
-        # Diagnostic route for the scorecard: the search term is only echoed
-        # here, never on a GET response, so a GET-only scan cannot see a sink.
-        parsed = urlsplit(self.path)
-        if parsed.path != "/search":
-            return self._send(
-                _page("not found", "<p>not found</p>"), status=404
-            )
+    def _form_fields(self) -> dict[str, list[str]] | None:
         length = int(self.headers.get("Content-Length") or 0)
-        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
-        return self._send(site.search_results((form.get("q") or [""])[0]))
+        if length < 0 or length > 65_536:
+            self._send(b"body too large", status=400, content_type="text/plain")
+            return None
+        raw = self.rfile.read(length).decode("utf-8", "replace")
+        return parse_qs(raw, keep_blank_values=True)
+
+    def do_POST(self):  # noqa: N802 - stdlib naming
+        parsed = urlsplit(self.path)
+        fields = self._form_fields()
+        if fields is None:
+            return None
+        value = (fields.get("q") or [""])[0]
+        if parsed.path == "/search":
+            # The search term is echoed only here, never on a GET response.
+            return self._send(site.search_results(value))
+        if parsed.path == "/form":
+            return self._send(_page("form", f"<div>Results for: {value}</div>"))
+        if parsed.path == "/form-encoded":
+            safe = html.escape(value, quote=True)
+            return self._send(_page("form-encoded", f"<div>Results for: {safe}</div>"))
+        if parsed.path == "/post-redirect":
+            self.send_response(302)
+            self.send_header("Location", "/body")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return None
+        if parsed.path == "/post-keep":
+            self.send_response(307)
+            self.send_header("Location", "/form")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return None
+        return self._send(_page("not found", "<p>not found</p>"), status=404)
 
 
 def make_server(port: int = 5117) -> ThreadingHTTPServer:

@@ -24,7 +24,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .ids import target_slug
+from .ids import is_finding_id, target_slug
 from .logging_jsonl import utc_now
 from .models import (
     Artifact,
@@ -79,6 +79,7 @@ def write_run(run: RunContext, response: ScanResponse) -> Path:
         "status": response.status,
         "target": response.target.model_dump(mode="json"),
         "parameter": response.parameter,
+        "method": response.method,
         "allowlist": list(run.scope.hosts),
         "totals": response.totals.model_dump(mode="json"),
         "limits": response.limits.model_dump(mode="json"),
@@ -115,6 +116,8 @@ def write_observation(
     url: str,
     attempt: PayloadAttempt,
     verification: Verification,
+    *,
+    method: str = "GET",
 ) -> Path:
     """Store what one browser attempt saw, before replay decides its fate."""
     directory = run_directory(run, host) / "observations" / finding_id
@@ -125,6 +128,7 @@ def write_observation(
     data = {
         "finding_id": finding_id,
         "url": url,
+        "method": method,
         "context": attempt.context,
         "sub_context": attempt.sub_context,
         "family": attempt.family,
@@ -147,16 +151,32 @@ def write_observation(
     return directory
 
 
+def _rederive_steps(finding: Finding) -> str:
+    """Reproduction steps that match the request method that produced the finding."""
+    if finding.method == "POST":
+        return f"""1. Start the bundled lab: `uv run python -m labapp`.
+2. Run `{finding.reproduce}` (or `uv run xss-hunter scan --url "{finding.url}" --parameter "{finding.parameter}" --method POST`).
+3. Submit `application/x-www-form-urlencoded` body `{finding.parameter}=<payload>` via `POST` to `{finding.injection_url}` in Chromium and confirm the dialog contains the nonce.
+4. Repeat in a fresh browser context; both loads must fire the same nonce."""
+    return f"""1. Start the bundled lab: `uv run python -m labapp`.
+2. Call `{finding.reproduce}`.
+3. Open the returned URL in Chromium and confirm the dialog contains the nonce.
+4. Run the same scan again in a new browser session; the dialog must contain the
+   same nonce in both the first load and the fresh-context replay."""
+
+
 def _replay_markdown(finding: Finding, artifacts: list[Artifact]) -> str:
     artifact_lines = "\n".join(
         f"- `{Path(item.path).name}` — {item.bytes} bytes, sha256 `{item.sha256}`"
         for item in artifacts
     )
+    steps = _rederive_steps(finding)
     return f"""# Replay — {finding.finding_id}
 
 ## What was observed
 
 - Target: `{finding.url}`
+- Method: `{finding.method}`
 - Parameter: `{finding.parameter}`
 - Injection URL: `{finding.injection_url}`
 - Context: `{finding.context}/{finding.sub_context}`
@@ -169,11 +189,7 @@ def _replay_markdown(finding: Finding, artifacts: list[Artifact]) -> str:
 
 ## How to re-derive it
 
-1. Start the bundled lab: `uv run python -m labapp`.
-2. Call `scan_xss` with the target URL and parameter shown above.
-3. Open the returned URL in Chromium and confirm the dialog contains the nonce.
-4. Run the same scan again in a new browser session; the dialog must contain the
-   same nonce in both the first load and the fresh-context replay.
+{steps}
 
 ## Artifacts
 
@@ -220,10 +236,27 @@ def write_finding(
 
 
 def load_evidence(evidence_dir: Path, finding_id: str) -> EvidenceResponse:
-    """Find and integrity-check a stored finding. Never raises."""
+    """Find and integrity-check a stored finding. Never raises.
+
+    ``finding_id`` is matched literally. It is never interpolated into a glob,
+    so ``*`` or ``..`` cannot select another bundle.
+    """
+    if not isinstance(finding_id, str) or not is_finding_id(finding_id):
+        return EvidenceResponse(
+            status="invalid",
+            error=ErrorInfo(
+                code="INVALID_INPUT",
+                message="finding_id must match f-[0-9a-f]{12}",
+                needs="a finding_id returned by scan_xss",
+            ),
+        )
     try:
         candidates = sorted(
-            evidence_dir.rglob(f"findings/{finding_id}/{FINDING_FILE}"),
+            (
+                path
+                for path in evidence_dir.rglob(FINDING_FILE)
+                if path.parent.name == finding_id and path.parent.parent.name == "findings"
+            ),
             key=lambda path: path.stat().st_mtime,
             reverse=True,
         )
@@ -234,7 +267,7 @@ def load_evidence(evidence_dir: Path, finding_id: str) -> EvidenceResponse:
         return EvidenceResponse(
             status="invalid",
             error=ErrorInfo(
-                code="INVALID_INPUT",
+                code="NOT_FOUND",
                 message="finding not found",
                 needs="a finding_id returned by scan_xss in this repository",
             ),
@@ -251,7 +284,7 @@ def load_evidence(evidence_dir: Path, finding_id: str) -> EvidenceResponse:
             return EvidenceResponse(
                 status="invalid",
                 error=ErrorInfo(
-                    code="INVALID_INPUT",
+                    code="EVIDENCE_TAMPERED",
                     message="evidence hash does not match the recorded finding",
                     needs="the original finding.json produced by scan_xss",
                 ),
@@ -262,7 +295,7 @@ def load_evidence(evidence_dir: Path, finding_id: str) -> EvidenceResponse:
         return EvidenceResponse(
             status="invalid",
             error=ErrorInfo(
-                code="INVALID_INPUT",
+                code="EVIDENCE_UNREADABLE",
                 message="evidence unreadable",
                 needs="a finding.json written by this server",
             ),
